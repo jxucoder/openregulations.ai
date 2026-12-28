@@ -37,3 +37,12 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
         run: uv run --frozen --with duckdb==2.0.1 python -u -m src.jobs.mirrulations
+      - name: Refresh website search from the archive
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+        run: |
+          if [ "${{ inputs.history }}" = "true" ]; then
+            uv run --frozen --with duckdb==2.0.1 python -u -m src.jobs.search_index
+          fi
+          uv run --frozen --with duckdb==2.0.1 python -u -m src.jobs.search_refresh

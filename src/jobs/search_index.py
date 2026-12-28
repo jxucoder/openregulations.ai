@@ -3,6 +3,7 @@ import gzip
 import hashlib
 import json
 import os
+import sys
 import re
 from array import array
 from concurrent.futures import ThreadPoolExecutor
@@ -13,7 +14,7 @@ import requests
 
 from src.db import get_client
 from src.jobs.archive import materialize
-from src.jobs.history import ARCHIVE, CHUNK, TABLES, put, retry, storage, upload
+from src.jobs.history import ARCHIVE, CHUNK, TABLES, put, storage, upload
 
 
 def encode(value):
@@ -88,6 +89,8 @@ def projection(table):
 
 
 def build(db, bucket, table, prefix, source, mapping):
+    if sys.byteorder != "little":
+        raise RuntimeError("The index requires little-endian uint32 postings")
     fields = projection(table)
     date = "modify_date" if table == "dockets" else "posted_date"
     ident = TABLES[table]
@@ -174,9 +177,9 @@ def main():
     objects = json.loads(bucket.download("baseline.json"))["objects"]
     version = hashlib.sha256(encode(objects)).hexdigest()[:16]
     result = {}
-    for table, ident in TABLES.items():
+    for table in TABLES:
         prefix = f"search/v1/{version}/{table}"
-        existing = {item["name"] for item in bucket.list(prefix)}
+        existing = {item["name"] for item in bucket.list(prefix, {"search": "meta.json"})}
         if "meta.json" in existing:
             result[table] = json.loads(bucket.download(prefix + "/meta.json"))
             continue
