@@ -1,107 +1,549 @@
-import './styles/main.css';
-import { header, footer } from './components/layout.js';
-import { closeChat } from './components/chat.js';
-import { getDockets } from './lib/data.js';
-import { homeView } from './views/home.js';
-import { docketsView } from './views/dockets.js';
-import { docketView } from './views/docket.js';
-import { aboutView } from './views/about.js';
-import { watchFigures, destroyFigures } from './lib/figures.js';
+import '@fontsource-variable/public-sans';
+import './styles/portal.css';
+import {
+  Search,
+  ArrowUpRight,
+  FileText,
+  MessageSquare,
+  FolderOpen,
+  ChevronRight,
+  Bookmark,
+  Download,
+  ArrowRight,
+  ChevronLeft,
+  SlidersHorizontal,
+  X,
+  Trees,
+  Leaf,
+  Wheat,
+  HeartPulse,
+  Plane,
+  Fuel,
+  Truck,
+  Waves,
+  Radio,
+  GraduationCap,
+  Landmark,
+  createElement,
+} from 'lucide';
+import { esc as e, fmtNum as num } from './lib/format';
+import agencies from './lib/agencies.json';
+import rules from './lib/open-rules.json';
 
-const SITE = 'OpenRegulations.ai';
-const DEFAULT_DESCRIPTION = document.querySelector('meta[name="description"]')?.content || '';
-
-const routes = [
-  { pattern: /^\/$/, view: homeView },
-  { pattern: /^\/dockets\/?$/, view: docketsView },
-  { pattern: /^\/docket\/([^/]+)\/?$/, view: docketView, params: (m) => ({ id: decodeURIComponent(m[1]) }) },
-  { pattern: /^\/about\/?$/, view: aboutView },
-];
-
-function notFoundView(main) {
-  main.innerHTML = `
-    <div class="container-page py-24 text-center">
-      <p class="eyebrow">404</p>
-      <h1 class="mt-3 font-sans text-3xl font-semibold text-ink-900">This page doesn't exist</h1>
-      <p class="mt-3 text-ink-600">The link may be outdated.</p>
-      <a href="/" class="btn-primary mt-8">Go home</a>
-    </div>`;
-  return { title: 'Page not found' };
+const API = import.meta.env.VITE_WORKER_URL || 'https://openregulations-api.jxucoder.workers.dev';
+const OFFICIAL = 'https://www.regulations.gov';
+const kinds = { dockets: FolderOpen, documents: FileText, comments: MessageSquare };
+const titles = { dockets: 'Dockets', documents: 'Documents', comments: 'Comments' };
+const icon = (node, size = 18) =>
+  createElement(node, { width: size, height: size, 'aria-hidden': 'true', 'stroke-width': 1.9 })
+    .outerHTML;
+const link = (url, label) =>
+  `<a href="${e(url)}" target="_blank" rel="noreferrer">${e(label)} ${icon(ArrowUpRight, 16)}</a>`;
+const singular = (type) => type.slice(0, -1);
+const detail = (type, id) => '/' + singular(type) + '/' + encodeURIComponent(id);
+const agency = (id) => (Object.hasOwn(agencies, id) ? agencies[id].trim() : id);
+const fmt = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'America/New_York',
+  month: 'short',
+  day: 'numeric',
+  year: 'numeric',
+});
+const date = (value) => (value && !isNaN(Date.parse(value)) ? fmt.format(new Date(value)) : '');
+function day(offset = 0) {
+  const now = new Date();
+  now.setUTCDate(now.getUTCDate() + offset);
+  return new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/New_York' }).format(now);
 }
-
-function setMeta({ title, description } = {}) {
-  document.title = title ? `${title} · ${SITE}` : `${SITE}: what the public tells federal agencies`;
-  document.querySelector('meta[name="description"]')?.setAttribute('content', description || DEFAULT_DESCRIPTION);
+function query(values) {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(values)) if (v != null && v !== '') p.set(k, v);
+  return p.toString();
 }
-
-const app = document.getElementById('app');
-app.innerHTML = `
-  <div id="header"></div>
-  <main id="main" tabindex="-1" class="min-h-[60vh] outline-none"></main>
-  <div id="footer">${footer()}</div>`;
-const main = document.getElementById('main');
-watchFigures(main);
-let navToken = 0;
-
-async function render({ focus = false } = {}) {
-  const token = ++navToken;
-  const path = window.location.pathname;
-  document.getElementById('header').innerHTML = header(path);
-  closeChat();
-  destroyFigures();
-
-  let route = null;
-  let match = null;
-  for (const r of routes) {
-    match = path.match(r.pattern);
-    if (match) { route = r; break; }
+const search = (values) => '/search?' + query(values);
+const due = (n) => ({ type: 'documents', dueFrom: day(), dueTo: day(n - 1), sort: 'due' });
+const recent = (n) => ({ type: 'documents', after: day(1 - n), before: day() });
+const main = document.querySelector('#app');
+const savedKey = 'openregulations.saved.v1';
+function saved() {
+  try {
+    return JSON.parse(localStorage.getItem(savedKey) || '{}');
+  } catch {
+    return {};
   }
-
-  const view = route ? route.view : notFoundView;
-  const params = route?.params ? route.params(match) : {};
-  setMeta(route === routes[0] ? {} : { title: '…' });
-  // Views compare this stamp after each await, so a slow view never paints over a newer page.
-  main.dataset.nav = String(token);
-  const meta = await view(main, params);
-  if (token !== navToken) return;
-  setMeta(meta || (route === routes[1] ? { title: 'Analyses', description: 'AI analyses of public comments on federal rulemaking dockets.' } : {}));
-  if (focus) main.focus({ preventScroll: true });
+}
+function mark(type, id) {
+  const on = !!saved()[detail(type, id)];
+  return `<button class="mark" aria-label="${on ? 'Remove saved record' : 'Save record'}" title="${on ? 'Remove saved record' : 'Save record'}" aria-pressed="${on}" data-type="${type}" data-save="${e(id)}">${icon(Bookmark, 21)}</button>`;
+}
+const logo = `<a class="brand" href="/" aria-label="OpenRegulations.ai home"><img src="/favicon.svg" width="34" height="34" alt="">OpenRegulations<span>.ai</span></a>`;
+function form(values = {}) {
+  return `<form action="/search" role="search" class="searchbox">
+    ${icon(Search, 22)}<input name="q" type="search" maxlength="200" aria-label="Search" placeholder="Search by keyword or record ID" value="${e(values.q)}">
+    ${Object.entries(values)
+      .filter(([key]) => !['q', 'page', 'sort', 'id'].includes(key))
+      .map(([k, v]) => `<input type="hidden" name="${e(k)}" value="${e(v)}">`)
+      .join('')}
+    <button aria-label="Search" title="Search">${icon(ArrowRight, 23)}</button>
+  </form>`;
+}
+function layout(content, home = false) {
+  main.innerHTML = `<header><div class="wrap nav">${logo}
+    <nav aria-label="Main"><a href="/agencies">Agencies</a><a href="/support">How to comment</a><a href="/saved">${icon(Bookmark, 17)} Saved</a></nav></div></header>
+    <main id="main" tabindex="-1">
+    ${
+      home
+        ? `<section class="hero"><div class="intro wrap"><h1>Explore federal regulations<span>.</span></h1>
+    <p>Find proposed rules, read public comments, and track deadlines.</p>
+    ${form()}<div class="shortcuts">${Object.entries(kinds)
+      .map(
+        ([key, node]) =>
+          `<a href="${search({ type: key, sort: 'new' })}">${icon(node, 17)}${titles[key]}</a>`,
+      )
+      .join('')}</div></div></section>`
+        : ''
+    }
+    <div class="wrap">${content}</div></main>
+    <footer><div class="wrap"><div>${logo}<p>Independent of the U.S. government. Submit comments at ${link(OFFICIAL, 'Regulations.gov')}.</p></div>
+    <nav><a href="/about">About</a><a href="/support">Commenting guide</a>${link(OFFICIAL + '/bulkdownload', 'Bulk download')}</nav></div></footer>`;
+}
+let signal;
+async function records(params) {
+  const r = await fetch(API + '/records?' + query(params), { signal });
+  if (!r.ok)
+    throw new Error(
+      r.status === 404
+        ? 'This record could not be found.'
+        : r.status === 429
+          ? 'Search is busy. Please try again in a few minutes.'
+          : 'The records service is temporarily unavailable.',
+    );
+  return r.json();
+}
+const symbols = {
+  BLM: [Trees, 'green'],
+  EPA: [Leaf, 'green'],
+  FWS: [Trees, 'green'],
+  FS: [Trees, 'green'],
+  FNA: [Wheat, 'gold'],
+  USDA: [Wheat, 'gold'],
+  FDA: [HeartPulse, 'red'],
+  CMS: [HeartPulse, 'red'],
+  FAA: [Plane, 'sky'],
+  PHMSA: [Fuel, 'gold'],
+  FMCSA: [Truck, 'sky'],
+  NOAA: [Waves, 'sky'],
+  FCC: [Radio, 'purple'],
+  ED: [GraduationCap, 'purple'],
+  DOT: [Truck, 'sky'],
+};
+function badge(id) {
+  const [node, color] = Object.hasOwn(symbols, id) ? symbols[id] : [Landmark, 'blue'];
+  return `<span class="badge ${color}">${icon(node, 23)}</span>`;
+}
+function trending(rows) {
+  return rows
+    .map(
+      (r) => `<article class="trend">
+    <a href="${detail('documents', r.id)}">${badge(r.agencyId)}
+      <div class="topic"><div class="agency">${e(agency(r.agencyId))}</div><h3>${e(r.title)}</h3></div>
+      <div class="deadline">Comments due<b>${date(r.commentEndDate)}</b></div>
+    </a>${mark('documents', r.id)}</article>`,
+    )
+    .join('');
+}
+function home() {
+  const open = rules.filter((r) => Date.parse(r.commentEndDate) > Date.now());
+  const feeds = {
+    featured: { type: 'documents', kind: 'Proposed Rule', dueFrom: day(), sort: 'new' },
+    closing: due(7),
+    newest: { type: 'documents', dueFrom: day(), sort: 'new' },
+  };
+  layout(
+    `<section class="feed"><div class="feed-head"><h2>Open for comment</h2>
+    <div class="switch" role="group" aria-label="Open document list">
+      <button data-feed="featured" aria-pressed="true">Featured</button>
+      <button data-feed="closing" aria-pressed="false">Closing soon</button>
+      <button data-feed="newest" aria-pressed="false">Newest</button>
+    </div></div><div id="trending" aria-live="polite"></div>
+    <a class="more" id="all" href="${search(feeds.featured)}">View all proposals ${icon(ArrowRight, 17)}</a>
+    </section>
+    <section class="browse"><h2>Explore more</h2>
+    <div><a href="${search(recent(7))}">Posted this week ${icon(ChevronRight)}</a>
+      <a href="${search(due(3))}">Due in 3 days ${icon(ChevronRight)}</a>
+      <a href="${search(due(15))}">Due in 15 days ${icon(ChevronRight)}</a>
+      <a href="/agencies">All agencies ${icon(ChevronRight)}</a></div></section>`,
+    true,
+  );
+  const target = document.querySelector('#trending');
+  const all = document.querySelector('#all');
+  let selection = 0;
+  async function show(key) {
+    const token = ++selection;
+    for (const btn of document.querySelectorAll('[data-feed]'))
+      btn.setAttribute('aria-pressed', btn.dataset.feed === key);
+    all.href = search(feeds[key]);
+    all.innerHTML =
+      (key === 'featured'
+        ? 'View all proposed rules'
+        : key === 'closing'
+          ? 'View deadlines this week'
+          : 'View all recent documents') +
+      ' ' +
+      icon(ArrowRight, 17);
+    if (key === 'featured' && open.length >= 3) {
+      target.innerHTML = trending(open.slice(0, 5));
+      return;
+    }
+    target.innerHTML = loading;
+    try {
+      const data = await records(feeds[key]);
+      if (token !== selection) return;
+      const rows = data.rows.filter(
+        (r) => r.openForComment && Date.parse(r.commentEndDate) > Date.now(),
+      );
+      target.innerHTML =
+        trending(rows.slice(0, 5)) || '<p class="pending">No open documents found in this period.</p>';
+    } catch {
+      if (token === selection)
+        target.innerHTML =
+          '<p class="pending">Could not load this list. Select the tab to try again.</p>';
+    }
+  }
+  document.querySelector('.switch').onclick = (event) => {
+    if (event.target.dataset.feed) show(event.target.dataset.feed);
+  };
+  show('featured');
+}
+const loading = '<p class="pending" role="status">Loading records…</p>';
+const failure = (msg) =>
+  `<div class="error" role="alert"><p>${e(msg)}</p><button class="btn" data-retry>Try again</button></div>`;
+const heading = (text) => `<h1>${e(text)}</h1>`;
+const crumbs = (label = 'Search') =>
+  `<div class="crumb"><a href="/">Home</a>${icon(ChevronRight, 15)}${label}</div>`;
+function card(type, r) {
+  const url = detail(type, r.id);
+  const posted = date(r.postedDate || r.lastModifiedDate || r.modifyDate);
+  return `<article class="record"><div class="line"><span class="type">${e(r.docketType || (type === 'comments' ? 'Public comment' : r.documentType) || singular(type))}</span>
+    ${r.openForComment && type === 'documents' ? '<b class="open">Open for comment</b>' : ''}${mark(type, r.id)}</div>
+    <h3><a href="${url}">${e(r.title || r.id)}</a></h3>
+    ${r.agencyId ? `<div class="agency">${e(agency(r.agencyId))}</div>` : ''}
+    <div class="meta"><span>${e(r.id)}</span>${posted ? `<span>${type === 'dockets' ? 'Updated' : 'Posted'} ${posted}</span>` : ''}
+    ${r.commentEndDate ? `<span>Comments due ${date(r.commentEndDate)}</span>` : ''}</div></article>`;
+}
+function options(items, selected) {
+  return items
+    .map(
+      ([key, label]) =>
+        `<option value="${e(key)}" ${key === selected ? 'selected' : ''}>${e(label)}</option>`,
+    )
+    .join('');
+}
+const agencyOptions = Object.entries(agencies)
+  .sort((a, b) => a[1].localeCompare(b[1]))
+  .map(([code, name]) => [code, name.trim() + ' (' + code + ')']);
+function filters(p) {
+  const docs = p.type === 'documents',
+    dockets = p.type === 'dockets';
+  const types = dockets
+    ? ['Rulemaking', 'Nonrulemaking']
+    : ['Proposed Rule', 'Rule', 'Notice', 'Supporting & Related Material', 'Other'];
+  const field = (k, name) => `<label>${name}<input type="date" name="${k}" value="${e(p[k])}"></label>`;
+  return `<details class="filter-panel" ${window.innerWidth > 740 ? 'open' : ''}><summary>${icon(SlidersHorizontal, 18)} Filters</summary><form class="filters" action="/search">
+    ${['q', 'type', 'docket', 'on', 'sort']
+      .filter((k) => p[k])
+      .map((k) => `<input type="hidden" name="${k}" value="${e(p[k])}">`)
+      .join('')}
+    <label>Agency<select name="agency"><option value="">All agencies</option>${options(agencyOptions, p.agency)}</select></label>
+    ${
+      docs || dockets
+        ? `<label>${docs ? 'Document' : 'Docket'} type<select name="kind"><option value="">All types</option>${options(
+            types.map((t) => [t, t]),
+            p.kind,
+          )}</select></label>`
+        : ''
+    }
+    ${!dockets ? `<fieldset><legend>Posted</legend>${field('after', 'From')}${field('before', 'Through')}</fieldset>` : ''}
+    ${docs ? `<fieldset><legend>Comments due</legend><button type="button" data-upcoming>Upcoming deadlines</button>${field('dueFrom', 'From')}${field('dueTo', 'Through')}</fieldset>` : ''}
+    <button class="btn">Apply filters</button><a href="${search({ q: p.q, type: p.type })}">Clear filters</a></form></details>`;
+}
+function list(data, p) {
+  if (!data.rows.length)
+    return `<div class="pending"><h2>No results found</h2><p>Try a broader keyword or clear the filters.</p><a href="${search({ type: p.type })}">Browse ${p.type}</a></div>`;
+  const page = Number(p.page || 1);
+  const pages = Array.from({ length: data.pages }, (_, i) => i + 1).filter(
+    (n) => Math.abs(page - n) < 3,
+  );
+  const pager = (n, label) =>
+    `<a href="${search({ ...p, page: n })}" ${n === page ? 'aria-current="page"' : ''}>${label}</a>`;
+  return `<div class="result-head"><h2>${num(data.total)} ${data.total === 1 ? 'result' : 'results'}</h2><label>Sort by
+    <select id="sort">${options([...(p.q ? [['relevance', 'Relevance']] : []), ['new', 'Newest first'], ['old', 'Oldest first'], ...(p.type === 'documents' ? [['due', 'Comments due']] : [])], p.sort)}</select></label></div>
+    ${data.rows.map((r) => card(p.type, r)).join('')}
+    ${data.pages > 1 ? `<nav class="pages" aria-label="Result pages">${page > 1 ? pager(page - 1, icon(ChevronLeft)) : ''}${pages.map((n) => pager(n, n)).join('')}${page < data.pages ? pager(page + 1, icon(ChevronRight)) : ''}</nav>` : ''}
+    ${data.total > 500 ? '<p class="muted">Showing up to 500 results. Narrow your search to see more specific matches.</p>' : ''}`;
+}
+async function results(p) {
+  p.type = Object.hasOwn(kinds, p.type) ? p.type : 'documents';
+  const chips = Object.entries({
+    agency: 'Agency',
+    kind: 'Type',
+    after: 'Posted from',
+    before: 'Posted through',
+    dueFrom: 'Due from',
+    dueTo: 'Due through',
+  })
+    .filter(([k]) => p[k])
+    .map(
+      ([k, label]) =>
+        `<a href="${search({ ...p, [k]: null, page: 1 })}" aria-label="Remove ${label} ${e(p[k])}">${label} · ${e(p[k])} ${icon(X, 14)}</a>`,
+    )
+    .join('');
+  const tabs = Object.entries(kinds)
+    .map(
+      ([key, node]) =>
+        `<a href="${search({ type: key, q: p.q, agency: p.agency, docket: key !== 'dockets' ? p.docket : '' })}" ${key === p.type ? 'aria-current="page"' : ''}>${icon(node)}${titles[key]}</a>`,
+    )
+    .join('');
+  layout(`<div class="results">${form(p)}<nav class="tabs" aria-label="Search records">${tabs}</nav>
+    ${p.docket ? `<p>In docket <a href="${detail('dockets', p.docket)}">${e(p.docket)}</a> · <a href="${search({ type: p.type, q: p.q })}">Search all dockets</a></p>` : ''}
+    ${p.on ? `<p>Comments on one document · <a href="/search?type=comments">Search all comments</a></p>` : ''}
+    ${chips ? `<div class="chips">${chips}</div>` : ''}<div class="columns search-results">${filters(p)}<div id="list" aria-live="polite">${loading}</div></div></div>`);
+  const target = document.querySelector('#list');
+  try {
+    const data = await records(p);
+    target.innerHTML = list(data, p);
+    target
+      .querySelector('#sort')
+      ?.addEventListener('change', (event) => go(search({ ...p, page: 1, sort: event.target.value })));
+  } catch (err) {
+    target.innerHTML = failure(err.message);
+  }
 }
 
-function navigate(url) {
-  const next = new URL(url, window.location.href);
-  if (next.pathname === window.location.pathname && next.search === window.location.search && next.hash) {
-    document.getElementById(next.hash.slice(1))?.scrollIntoView({ behavior: 'smooth' });
-    window.history.replaceState(window.history.state, '', next.hash);
+async function docketInfo(id) {
+  const result = await fetch(API + '/docket?id=' + encodeURIComponent(id), { signal });
+  if (!result.ok) return null;
+  const { docket } = await result.json();
+  return {
+    id,
+    title: docket.title,
+    agencyId: docket.agency,
+    dkAbstract: docket.abstract,
+    modifyDate: docket.last_synced_at,
+    mirrored: true,
+    files: [],
+  };
+}
+async function record(type, id) {
+  const docket = type === 'dockets',
+    doc = type === 'documents';
+  const label = titles[type].slice(0, -1);
+  const original = OFFICIAL + detail(type, id);
+  layout(
+    `${crumbs(`<a href="${search({ type })}">${titles[type]}</a> ${icon(ChevronRight, 15)} ${e(id)}`)}<div id="record">${loading}</div>`,
+  );
+  const target = document.querySelector('#record');
+  try {
+    const r = await records({ type, id }).catch(async (err) => {
+      if (docket && /^[\w.-]{2,100}$/.test(id)) {
+        const local = await docketInfo(id);
+        if (local) return local;
+      }
+      throw err;
+    });
+    if (!target.isConnected) return;
+    document.title = (r.title || id) + ' · OpenRegulations.ai';
+    const info = [
+      ['Agency', agency(r.agencyId)],
+      [label + ' ID', id],
+      ['Posted', date(r.postedDate)],
+      ['Received', date(r.receiveDate)],
+      [r.mirrored ? 'Last synced' : 'Updated', date(r.lastModifiedDate || r.modifyDate)],
+      ['Effective', date(r.effectiveDate)],
+      ['Comment period opens', date(r.commentStartDate)],
+      ['Comments due', date(r.commentEndDate)],
+      ['Organization', r.organization],
+      ['Federal Register number', r.frDocNum],
+      ['RIN', r.rin],
+    ].filter(([, v]) => v);
+    const description = r.comment || r.docAbstract || r.dkAbstract;
+    const parent = type === 'comments' ? r.commentOnDocumentId : null;
+    const body = description ? `<p class="prose-text">${e(description)}</p>` : '';
+    const files = (r.files || []).filter((f) => f.url.startsWith('https://downloads.regulations.gov/'));
+    target.innerHTML = `<div class="line"><span class="type">${e(r.docketType || (doc ? r.documentType : label) || label)}</span>${mark(type, id)}</div>
+      ${heading(r.title || r.id)}<div class="agency">${e(agency(r.agencyId))}</div>
+      <div class="columns detail"><section>
+      ${!docket && r.docketId ? `<a class="parent" href="${detail('dockets', r.docketId)}">${icon(FolderOpen)} View docket ${e(r.docketId)}</a>` : ''}
+      ${parent ? `<a class="parent" href="${detail('documents', parent)}">View the document this comment addresses ${icon(ArrowRight)}</a>` : ''}
+      ${doc && r.openForComment ? `<div class="supportbox"><b>Open for comment${r.commentEndDate ? ' until ' + date(r.commentEndDate) : ''}</b><a class="btn" href="${OFFICIAL}/commenton/${encodeURIComponent(id)}" target="_blank" rel="noreferrer">Comment on Regulations.gov ${icon(ArrowUpRight)}</a></div>` : ''}
+      ${body}
+      ${files.length ? `<h2 class="section-title">${icon(Download)}Files</h2>${files.map((f) => `<div class="file">${link(f.url, (f.title || 'Download file') + ' (' + (f.format || 'file').toUpperCase() + ')')}</div>`).join('')}` : ''}
+      ${!description && !files.length && !docket ? `<p class="file">${link(original, 'Read the complete record on Regulations.gov')}</p>` : ''}
+      ${doc && r.objectId ? `<a class="parent" href="${search({ type: 'comments', on: r.objectId })}">${icon(MessageSquare)} Browse comments on this document</a>` : ''}
+      ${docket ? `<nav class="tabs"><a aria-current="page" href="${search({ type: 'documents', docket: id })}">Documents</a><a href="${search({ type: 'comments', docket: id })}">Comments ${icon(ArrowRight)}</a></nav><div id="related">${loading}</div>` : ''}
+      </section><aside class="facts"><h2>${label} details</h2><dl>${info.map(([k, v]) => `<dt>${e(k)}</dt><dd>${e(v)}</dd>`).join('')}</dl>${link(original, 'View original record')}</aside></div>`;
+    if (docket) {
+      const related = target.querySelector('#related');
+      const params = { type: 'documents', docket: id };
+      const data = await records(params);
+      related.innerHTML =
+        data.rows
+          .slice(0, 5)
+          .map((row) => card('documents', row))
+          .join('') +
+        `<a class="more" href="${search(params)}">View all ${num(data.total)} documents ${icon(ArrowRight)}</a>`;
+    }
+  } catch (err) {
+    (target.querySelector('#related') || target).innerHTML =
+      failure(err.message) + link(original, 'Look up this record on Regulations.gov');
+  }
+}
+function simple(path) {
+  let view;
+  if (path === '/saved') {
+    const items = Object.values(saved()).reverse();
+    view =
+      heading('Saved records') +
+      '<p>Bookmarks are stored in this browser.</p>' +
+      (items.map((item) => card(item.type, item)).join('') ||
+        '<p>Use the bookmark on any record to save it here.</p><a href="/search">Browse records →</a>');
+  } else if (path === '/agencies') {
+    view =
+      heading('Federal agencies') +
+      `<p>Choose an agency to browse its documents.</p>
+      <input id="findAgency" type="search" placeholder="Find an agency by name or abbreviation" aria-label="Find an agency">
+      <div class="directory">${agencyOptions.map(([code, name]) => `<a href="${search({ agency: code })}">${e(name)}</a>`).join('')}</div><p id="none" hidden>No agencies found.</p>`;
+  } else if (path === '/support') {
+    view = `${heading('How to submit a public comment')}
+      <h2>1. Find a document</h2><p>Search by topic or ID, or <a href="${search(due(15))}">browse upcoming deadlines</a>. A docket groups related documents and comments. Open the specific proposal you want to address.</p>
+      <h2>2. Explain what you would change</h2><p>Identify the section you’re responding to. Describe how it affects you, give an example, and explain any alternative you recommend. Include sources for your evidence.</p>
+      <h2>3. Submit on Regulations.gov</h2><p>Follow the comment link on an open document. Check the agency’s deadline and instructions, review your text for personal information, and keep the receipt after you submit.</p>
+      <p>${link(OFFICIAL + '/commenting-guidance', 'Official commenting guidance')} · ${link(OFFICIAL + '/support', 'Regulations.gov help desk')}</p>`;
+  } else if (path === '/about') {
+    view = `${heading('About OpenRegulations.ai')}<p>This independent site helps you find federal rulemaking documents, dockets, and public comments. OpenRegulations.ai is unaffiliated with the U.S. government.</p>
+      <h2>Where records come from</h2><p>Search results and record details come from the ${link('https://open.gsa.gov/api/regulationsgov/', 'Regulations.gov API')}. Our historical archive uses Mirrulations and Spicy Regs. We check for changes twice a day. New dockets can take longer to appear in the mirror.</p>
+      <p>Featured proposals are drawn from dockets with high public comment volumes. Dates are displayed in U.S. Eastern time. Check the original agency notice for current deadlines.</p>
+      <p>${link('https://github.com/jxucoder/openregulations.ai', 'Source code')}</p>`;
+  } else view = heading('Page not found') + '<a href="/">Back to home</a>';
+  layout(`<div class="simple">${crumbs('OpenRegulations.ai')}${view}</div>`);
+  document.querySelector('#findAgency')?.addEventListener('input', (event) => {
+    let count = 0;
+    for (const a of document.querySelectorAll('.directory a')) {
+      a.hidden = !a.textContent.toLowerCase().includes(event.target.value.trim().toLowerCase());
+      if (!a.hidden) count++;
+    }
+    document.querySelector('#none').hidden = !!count;
+  });
+}
+let controller;
+function render() {
+  controller?.abort();
+  controller = new AbortController();
+  signal = controller.signal;
+  const path = location.pathname.replace(/\/$/, '') || '/';
+  const allowed = [
+    'q',
+    'type',
+    'docket',
+    'on',
+    'agency',
+    'page',
+    'kind',
+    'after',
+    'before',
+    'dueFrom',
+    'dueTo',
+    'sort',
+  ];
+  const p = Object.fromEntries(
+    [...new URLSearchParams(location.search)].filter(([key]) => allowed.includes(key)),
+  );
+  const match = path.match(/^\/(docket|document|comment)\/([\w.-]{2,100})$/);
+  document.title = 'OpenRegulations.ai · Explore federal regulations';
+  if (path === '/') home();
+  else if (path === '/search' || Object.hasOwn(kinds, path.substring(1))) {
+    document.title = 'Search · OpenRegulations.ai';
+    results(path === '/search' ? p : { ...p, type: path.substring(1) });
+  } else if (match) record(match[1] + 's', match[2]);
+  else simple(path);
+}
+function go(url) {
+  history.pushState({}, '', url);
+  render();
+  window.scrollTo(0, 0);
+  document.querySelector('main').focus({ preventScroll: true });
+}
+document.addEventListener('click', (event) => {
+  const a = event.target.closest('a[href]');
+  if (
+    a &&
+    !event.defaultPrevented &&
+    !event.button &&
+    !event.metaKey &&
+    !event.ctrlKey &&
+    !event.shiftKey &&
+    !event.altKey &&
+    a.origin === location.origin &&
+    !a.hash &&
+    !a.target
+  ) {
+    event.preventDefault();
+    go(a.href);
     return;
   }
-  window.history.pushState({}, '', next.pathname + next.search + next.hash);
-  window.scrollTo(0, 0);
-  render({ focus: true });
-}
-
-document.addEventListener('click', (e) => {
-  if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-  const a = e.target.closest('a[href]');
-  if (!a || a.target === '_blank' || a.hasAttribute('download')) return;
-  const url = new URL(a.href, window.location.href);
-  if (url.origin !== window.location.origin) return;
-  e.preventDefault();
-  navigate(url.href);
+  if (event.target.closest('[data-retry]')) render();
+  if (event.target.closest('[data-upcoming]')) {
+    const f = document.querySelector('.filters');
+    f.elements.dueFrom.value = day();
+    f.elements.dueTo.value = '';
+    f.requestSubmit();
+  }
+  const b = event.target.closest('[data-save]');
+  if (b) {
+    const { type, save: id } = b.dataset;
+    const items = saved(),
+      key = detail(type, id);
+    if (items[key]) delete items[key];
+    else
+      items[key] = { id, type, title: b.closest('article,#record').querySelector('h3,h1').textContent };
+    try {
+      localStorage.setItem(savedKey, JSON.stringify(items));
+    } catch {
+      alert('This browser cannot store bookmarks.');
+      return;
+    }
+    if (location.pathname === '/saved') render();
+    else {
+      b.setAttribute('aria-pressed', String(!!items[key]));
+      b.title = items[key] ? 'Remove saved record' : 'Save record';
+      b.setAttribute('aria-label', b.title);
+    }
+  }
 });
-
-document.addEventListener('click', (e) => {
-  if (e.target.closest('[data-action="reload"]')) window.location.reload();
+document.addEventListener('submit', (event) => {
+  const f = event.target;
+  if (!f.matches('form[action="/search"]')) return;
+  event.preventDefault();
+  const params = Object.fromEntries(new FormData(f));
+  for (const [start, end] of [
+    ['after', 'before'],
+    ['dueFrom', 'dueTo'],
+  ]) {
+    if (params[start] && params[end] && params[start] > params[end]) {
+      const input = f.elements[end];
+      input.setCustomValidity('Choose an end date on or after the start date.');
+      input.reportValidity();
+      input.setCustomValidity('');
+      return;
+    }
+  }
+  if (params.q) params.q = params.q.trim();
+  if (f.classList.contains('searchbox') && params.q && !params.type) {
+    if (/^[a-z0-9_-]+-\d{4}-\d{4}$/i.test(params.q)) params.type = 'dockets';
+    else if (/^[a-z0-9_-]+-\d{4}-\d{4}-\d+$/i.test(params.q)) {
+      params.type = 'documents';
+    }
+  }
+  go(search(params));
 });
-
-window.addEventListener('popstate', () => render());
-
+window.addEventListener('popstate', render);
 render();
-
-// Footer shows data freshness once dockets load (shared, cached request).
-getDockets()
-  .then((dockets) => {
-    const last = dockets.map((d) => d.lastSynced).filter(Boolean).sort().pop();
-    if (last) document.getElementById('footer').innerHTML = footer(last);
-  })
-  .catch(() => {});

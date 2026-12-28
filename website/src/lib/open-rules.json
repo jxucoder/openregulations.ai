@@ -1,0 +1,86 @@
+[
+  {
+    "id": "BLM-2026-0298-0001",
+    "agencyId": "BLM",
+    "title": "Regulations for Planning, Programming, Budgeting",
+    "commentEndDate": "2027-01-12T04:59:59Z",
+    "docketId": "BLM-2026-0298"
+  },
+  {
+    "id": "CMS-2026-3631-0001",
+    "agencyId": "CMS",
+    "title": "Medicare and Medicaid Programs: Cutting Administrative Requirements for Excellence in Patient Care",
+    "commentEndDate": "2027-01-12T04:59:59Z",
+    "docketId": "CMS-2026-3631"
+  },
+  {
+    "id": "FNA-2026-0859-0001",
+    "agencyId": "FNA",
+    "title": "Child Nutrition Programs: Aligning Program Requirements with the 2025-2030 Dietary Guidelines for Americans",
+    "commentEndDate": "2027-02-03T04:59:59Z",
+    "docketId": "FNA-2026-0859"
+  },
+  {
+    "id": "PHMSA-2019-0091-7651",
+    "agencyId": "PHMSA",
+    "title": "Pipeline Safety: Liquefied Natural Gas Facilities; Extension of Comment Period",
+    "commentEndDate": "2027-01-20T04:59:59Z",
+    "docketId": "PHMSA-2019-0091"
+  },
+  {
+    "id": "FMCSA-2023-0257-7032",
+    "agencyId": "FMCSA",
+    "title": "Transparency in Property Broker Transactions",
+    "commentEndDate": "2027-02-09T04:59:59Z",
+    "docketId": "FMCSA-2023-0257"
+  },
+  {
+    "id": "NOAA-NOS-2026-1718-0001",
+    "agencyId": "NOAA",
+    "title": "Coastal Zone Management Act Regulations Governing the Review of State Coastal Zone Management Programs and National Estuarine Research Reserves and Governing the Federal Consistency Requirement",
+    "commentEndDate": "2027-01-01T04:59:59Z",
+    "docketId": "NOAA-NOS-2026-1718"
+  },
+  {
+    "id": "CMS-2026-3533-0005",
+    "agencyId": "CMS",
+    "title": "Medicare Program: Contract Year 2028 Policy and Technical Changes to the Medicare Advantage Program, Medicare Prescription Drug Benefit Program, and Programs of All Inclusive Care for the Elderly",
+    "commentEndDate": "2027-01-20T04:59:59Z",
+    "docketId": "CMS-2026-3533"
+  },
+  {
+    "id": "FWS-R8-ES-2026-2938-0001",
+    "agencyId": "FWS",
+    "title": "Endangered and Threatened Species: Status for Mazama Newt",
+    "commentEndDate": "2027-01-20T04:59:59Z",
+    "docketId": "FWS-R8-ES-2026-2938"
+  },
+  {
+    "id": "DOJ-OAG-2026-0232-0001",
+    "agencyId": "DOJ",
+    "title": "Removing Gender Ideology from National Standards to Prevent, Detect, and Respond to Prison Rape",
+    "commentEndDate": "2027-01-05T04:59:59Z",
+    "docketId": "DOJ-OAG-2026-0232"
+  },
+  {
+    "id": "APHIS-2026-0067-0001",
+    "agencyId": "APHIS",
+    "title": "Horse Protection",
+    "commentEndDate": "2027-01-01T04:59:59Z",
+    "docketId": "APHIS-2026-0067"
+  },
+  {
+    "id": "FDA-2018-N-4845-1375",
+    "agencyId": "FDA",
+    "title": "Amendments to the Final Rule Regarding the List of Bulk Drug Substances That Can Be Used To Compound Drug Products in Accordance With Section 503A of the Federal Food, Drug, and Cosmetic Act",
+    "commentEndDate": "2027-02-17T04:59:59Z",
+    "docketId": "FDA-2018-N-4845"
+  },
+  {
+    "id": "FDA-2025-N-3262-0001",
+    "agencyId": "FDA",
+    "title": "Substances Generally Recognized as Safe",
+    "commentEndDate": "2027-01-09T04:59:59Z",
+    "docketId": "FDA-2025-N-3262"
+  }
+]

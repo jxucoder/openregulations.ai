@@ -1,16 +1,19 @@
 {
   "name": "openregulations-website",
   "version": "0.1.0",
-  "description": "AI-powered federal regulations comment analyzer",
+  "description": "Search U.S. federal regulations, dockets, documents, and public comments",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "node --test worker/records.test.js"
   },
   "dependencies": {
+    "@fontsource-variable/public-sans": "^6.0.1",
     "@lucasmarkes/hairline": "^0.5.1",
     "dompurify": "^3.2.0",
+    "lucide": "^1.96.0",
     "marked": "^15.0.12"
   },
   "devDependencies": {
