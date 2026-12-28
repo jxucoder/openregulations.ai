@@ -72,8 +72,9 @@ def snapshot(path):
         return response.headers["Last-Modified"]
 
 
-def source_row(key):
-    data = m.get(unquote_plus(key)).json()["data"]
+def source_row(key, data=None):
+    if data is None:
+        data = m.get(unquote_plus(key)).json()["data"]
     a = data["attributes"]
     kind = key.split("/")[4]
     if data["id"] != re.sub(r"(\(\d+\))?\.json$", "", unquote_plus(key.split("/")[-1])):
@@ -177,7 +178,9 @@ def save_rows(db, path, records):
     with source.open("w") as stream:
         for record in records:
             stream.write(json.dumps(record) + "\n")
-    db.execute("""COPY (SELECT COLUMNS(*)::VARCHAR FROM read_json_auto(?,sample_size=-1,
+    # Specify columns so numeric-looking IDs and timestamps stay verbatim.
+    columns = {field: "VARCHAR" for record in records for field in record}
+    db.execute(f"""COPY (SELECT * FROM read_json(?, columns={columns!r},
         maximum_object_size=67108864)) TO ? (FORMAT parquet, COMPRESSION zstd)""", [str(source), str(path)])
 
 

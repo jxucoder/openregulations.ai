@@ -128,11 +128,36 @@ The repo includes workflows for:
 - **Analysis** - Run AI analysis daily
 - **Website** - Deploy to GitHub Pages on push
 
-The scheduled import upserts docket metadata and comment JSON from Mirrulations into Supabase.
-It starts one day before the latest inventory timestamp and skips historical backfill,
-binary attachments and physical deletions. New dockets can lag until the next inventory.
-The most recent completed mirrulations entry in sync_log records the inventory and live
-scan checkpoint. Rerun the workflow after a failure. The legacy sync.yml is manual only.
+### Mirrulations history
+
+Use the **history** checkbox on the Mirrulations Sync workflow for initial setup or a full reconciliation.
+The importer downloads the [Spicy Regs](https://github.com/civictechdc/spicy-regs) bulk Parquet export
+of Mirrulations, compares IDs to the S3 inventory, and fetches missing nonempty JSON records.
+It checks every uploaded chunk with SHA-256 before publishing the manifest. The snapshot keeps
+extra IDs when the bulk file is ahead of the inventory. The manifest lists empty source keys.
+Coverage refers to distinct docket, document and comment records. It excludes raw binaries,
+historical revisions of the same ID and physical deletions. The ID audit does not compare each field.
+
+Postgres holds the docket directory and the existing live comment feed. The private Supabase
+Storage bucket `mirrulations-history` holds all three historical tables and subsequent changes.
+Every 12 hours, the job polls S3 for previously synced dockets. It also discovers changes
+across all agencies and documents via each new daily inventory. The bulk import leaves existing
+Postgres rows intact. An inactive docket may have to wait for the next inventory.
+The website's 500-docket listing is independent of archive coverage.
+
+To query the full dataset, run this from a trusted computer with SUPABASE_URL and
+SUPABASE_SECRET_KEY set. Keep the service key server-side. The first download uses about
+5 GB of egress. Later refreshes reuse files already present. Keep the Parquet files beside
+the local catalog and rerun the command if the directory moves.
+
+```bash
+uv run --frozen --with duckdb==2.0.1 python -m src.jobs.archive
+uv run --frozen --with duckdb==2.0.1 python -c "import duckdb; print(duckdb.connect('research/archive/history.duckdb').sql('select count(*) from comments'))"
+```
+
+The archive command overlays newer runs by record ID. Only the latest completed
+`mirrulations:` entry in sync_log advances the scheduled import. Failed runs can be rerun.
+The legacy sync.yml has no schedule.
 
 See `.github/workflows/` for configuration.
 

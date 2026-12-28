@@ -85,8 +85,19 @@ def inventory_files(stamp):
         yield files
 
 
-def discover(stamp, since):
+def discover(stamp, since, changes=None):
     with inventory_files(stamp) as files:
+        if changes is not None:
+            from src.jobs.history import source_row
+            with duckdb.connect() as db, ThreadPoolExecutor(10) as pool:
+                documents = db.execute("""
+                    SELECT key FROM read_parquet(?) WHERE last_modified_date >= ?
+                    AND starts_with(key, 'raw-data/') AND ends_with(key, '.json')
+                    AND split_part(key,'/',5)='documents' AND size>0
+                    QUALIFY row_number() OVER (PARTITION BY regexp_replace(url_decode(split_part(key,'/',6)),
+                        '(\\([0-9]+\\))?\\.json$', '') ORDER BY last_modified_date DESC, key DESC)=1
+                    """, [files, since]).fetchall()
+                changes["documents"].extend(pool.map(source_row, (key for key, in documents)))
         return inventory_dockets(files, since)
 
 
@@ -115,7 +126,7 @@ def versions(prefix):
     return latest
 
 
-def comment_row(item):
+def comment_row(item, archive=False):
     ident, docket, key = item
     data = get(key).json()["data"]
     a = data["attributes"]
@@ -126,16 +137,20 @@ def comment_row(item):
     attachments = data.get("relationships", {}).get("attachments", {}).get("data") or []
     count = len(attachments) if a else 0
     # Explicit source columns only. Leave local classification and analysis untouched.
-    return dict(id=ident, docket_id=docket, title=a.get("title"), text=a.get("comment"),
+    row = dict(id=ident, docket_id=docket, title=a.get("title"), text=a.get("comment"),
                 author=" ".join(filter(None, [a.get("firstName"), a.get("lastName")])) or None,
                 organization=a.get("organization"), city=a.get("city"),
                 state=a.get("stateProvinceRegion"), country=a.get("country"),
                 posted_date=a.get("postedDate"), received_date=a.get("receiveDate"),
                 has_attachments=bool(count), attachment_count=count,
                 fetched_at=datetime.now(UTC).isoformat())
+    if archive:
+        from src.jobs.history import source_row
+        return row, source_row(key, data)
+    return row
 
 
-def sync_one(client, pool, agency, docket, since, started, existing):
+def sync_one(client, pool, agency, docket, since, started, existing, archive=None):
     prefix = f"raw-data/{agency}/{docket}/text-{docket}/"
     meta = versions(prefix + "docket/").get(docket)
     comments = versions(prefix + "comments/")
@@ -146,6 +161,9 @@ def sync_one(client, pool, agency, docket, since, started, existing):
         data = get(meta[2]).json()["data"]
         if data["id"] != docket:
             raise ValueError(f"Unexpected S3 docket identity: {docket}")
+        if archive is not None:
+            from src.jobs.history import source_row
+            archive["dockets"].append(source_row(meta[2], data))
         a = data["attributes"]
         client.table("dockets").upsert(dict(
             id=docket, title=a.get("title") or docket, agency=agency,
@@ -156,7 +174,13 @@ def sync_one(client, pool, agency, docket, since, started, existing):
         client.table("dockets").upsert(dict(id=docket, agency=agency, title=docket),
                                        ignore_duplicates=True).execute()
     for i in range(0, len(changes), 100):
-        rows = list(pool.map(comment_row, changes[i:i + 100]))
+        batch = changes[i:i + 100]
+        if archive is not None:
+            pairs = list(pool.map(lambda item: comment_row(item, True), batch))
+            rows = [row for row, _ in pairs]
+            archive["comments"].extend(record for _, record in pairs)
+        else:
+            rows = list(pool.map(comment_row, batch))
         client.table("comments").upsert(rows, on_conflict="id", returning="minimal").execute()
     client.table("dockets").update(dict(last_synced_at=started.isoformat(),
                                         total_comments_at_sync=len(comments))).eq("id", docket).execute()
@@ -180,6 +204,7 @@ def tracked(client, live=False):
 
 
 def main():
+    from src.jobs.archive import publish
     db = get_client()
     client = db.client
     started = datetime.now(UTC)
@@ -200,14 +225,23 @@ def main():
     log = db.log_sync_start(JOB + stamp)
     try:
         known = tracked(client, live=True)
-        discovered = discover(stamp, since) if last != stamp else {}
+        archive = {"comments": [], "documents": [], "dockets": []}
+        # The earlier job wrote only to Postgres. Replay the first inventory into Storage.
+        archived = client.table("sync_log").select("id").like("job_type", "mirror-archive:%").eq(
+            "status", "completed").limit(1).execute().data
+        if not archived:
+            live_since = since
+        discovered = discover(stamp, since, archive) if last != stamp or not archived else {}
         targets = known | discovered
         print(f"Inventory {stamp}, tracked {len(known)}, new {len(targets)-len(known)}")
         count = 0
         with ThreadPoolExecutor(12) as pool:
             for docket, agency in sorted(targets.items()):
-                count += sync_one(client, pool, agency, docket,
-                                  min(live_since, since) if docket in discovered and docket not in known else live_since, started, docket in known)
+                cutoff = since if docket in discovered and docket not in known else live_since
+                count += sync_one(client, pool, agency, docket, cutoff, started, docket in known, archive)
+        publish(client, log, archive)
+        if not archived:
+            db.log_sync_complete(db.log_sync_start("mirror-archive:" + stamp))
         db.log_sync_complete(log, records_fetched=count)
         print(f"Synced {len(targets)} dockets, {count} comment upserts")
     except Exception as exc:
