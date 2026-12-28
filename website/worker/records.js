@@ -32,7 +32,9 @@ export function buildQuery(params) {
 // credentials, byte ranges or destination hosts from the request.
 function storage(env) {
   const key = env.INDEX_STORAGE_KEY;
-  const base = env.SUPABASE_URL + '/storage/v1/object/authenticated/mirrulations-history/search/';
+  const base =
+    env.SUPABASE_URL.replace(/\/+$/, '') +
+    '/storage/v1/object/authenticated/mirrulations-history/search/';
   const pending = new Map();
   return (path, ptr) => {
     const id = path + ':' + ptr;
@@ -40,16 +42,29 @@ function storage(env) {
       pending.set(
         id,
         (async () => {
-          const headers = { apikey: key, Authorization: 'Bearer ' + key };
+          const headers = {
+            apikey: key,
+            'User-Agent': 'OpenRegulations/1.0',
+            'Accept-Encoding': 'identity',
+          };
+          if (key.startsWith('ey')) headers.Authorization = 'Bearer ' + key;
           if (ptr) headers.Range = 'bytes=' + ptr[1] + '-' + (ptr[1] + ptr[2] - 1);
           const r = await fetch(base + path, {
             headers,
-            redirect: 'error',
+            redirect: 'manual',
             signal: AbortSignal.timeout(15000),
           });
-          if (r.status !== (ptr ? 206 : 200)) throw new Error('Index storage status ' + r.status);
-          if (!ptr) return new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).json();
-          return new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+          if (r.status !== (ptr ? 206 : 200))
+            throw new Error((ptr ? 'range-' : 'manifest-') + r.status);
+          const bytes = new Uint8Array(await r.arrayBuffer());
+          if (bytes[0] !== 31 || bytes[1] !== 139) {
+            if (!ptr && bytes[0] === 123) return JSON.parse(decode.decode(bytes));
+            throw new Error(ptr ? 'range-format' : 'manifest-format');
+          }
+          const data = new Response(
+            new Response(bytes).body.pipeThrough(new DecompressionStream('gzip')),
+          );
+          return ptr ? data.arrayBuffer() : data.json();
         })(),
       );
     return pending.get(id);
@@ -276,6 +291,9 @@ export async function records(request, env, ctx) {
     return result;
   } catch (error) {
     console.error('Mirror read failed', error.message);
-    return response({ error: 'Mirror unavailable' }, 503);
+    const code = /^(range|manifest)-(format|[0-9]{3})$/.test(error.message)
+      ? error.message
+      : error.name;
+    return response({ error: 'Mirror unavailable', code }, 503);
   }
 }
