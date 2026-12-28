@@ -1,3 +1,4 @@
+import { records } from './records.js';
 /**
  * Cloudflare Worker - RAG Chat API
  * 
@@ -35,6 +36,7 @@ export default {
     const path = url.pathname;
 
     try {
+      if (path === '/records' && request.method === 'GET') return records(request, env, ctx);
       // Routes
       if (path === '/status') {
         return handleStatus(request, env);
