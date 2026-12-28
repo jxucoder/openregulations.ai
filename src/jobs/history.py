@@ -29,24 +29,28 @@ def storage(client):
     return api.from_(ARCHIVE)
 
 
-def put(bucket, key, payload):
-    for attempt in range(4):
+def retry(action):
+    for attempt in range(6):
         try:
-            bucket.upload(key, payload, {"content-type": "application/octet-stream",
-                                         "upsert": "true", "cache-control": "0"})
-            return
+            return action()
         except Exception:
-            if attempt == 3:
+            if attempt == 5:
                 raise
             time.sleep(2 ** attempt)
 
 
-def upload(bucket, path):
+def put(bucket, key, payload):
+    retry(lambda: bucket.upload(key, payload, {"content-type": "application/octet-stream",
+                                              "upsert": "true", "cache-control": "0"}))
+
+
+def upload(bucket, path, existing=()):
     def store(data):
         sha = hashlib.sha256(data).hexdigest()
         key = f"objects/{sha}"
-        put(bucket, key, data)
-        if hashlib.sha256(bucket.download(key)).hexdigest() != sha:
+        if sha not in existing:
+            put(bucket, key, data)
+        if hashlib.sha256(retry(lambda: bucket.download(key))).hexdigest() != sha:
             raise ValueError("Stored data verification failed")
         return sha
 
@@ -57,6 +61,8 @@ def upload(bucket, path):
             if not batch:
                 break
             chunks.extend(pool.map(store, batch))
+            if len(chunks) % 40 == 0:
+                print(f"Verified {len(chunks)} chunks of {path.name}")
     print(f"Verified {path.name}: {len(chunks)} chunks, {path.stat().st_size} bytes")
     return chunks
 
@@ -126,10 +132,10 @@ def seed_dockets(db, client, paths, comments):
         rows = [dict(id=i, title=t or i, agency=a or i.split("-")[0], abstract=description,
                      regulations_url=f"https://www.regulations.gov/docket/{i}", total_comments_at_sync=n)
                 for i, a, t, description, n in batch]
-        client.table("dockets").upsert(rows, on_conflict="id", ignore_duplicates=True,
-                                       returning="minimal").execute()
+        retry(lambda: client.table("dockets").upsert(rows, on_conflict="id", ignore_duplicates=True,
+                                                      returning="minimal").execute())
         total += len(batch)
-    stored = set(m.tracked(client))
+    stored = set(retry(lambda: m.tracked(client)))
     absent = [i for i, in db.execute("select docket_id from read_parquet(?)", [paths]).fetchall()
               if i not in stored]
     if absent:
@@ -165,10 +171,19 @@ def bootstrap():
                     save_rows(db, extras, records)
                     paths[table].append(str(extras))
                 manifest["counts"][table] = n + len(keys)
+        seed_dockets(db, client, paths["dockets"], paths["comments"])
+        existing = set()
+        offset = 0
+        while True:
+            items = retry(lambda: bucket.list("objects", {"limit": 100, "offset": offset}))
+            if not items:
+                break
+            existing.update(item["name"] for item in items)
+            offset += len(items)
+        print(f"Resuming with {len(existing)} stored chunks")
         for table in TABLES:
             for path in paths[table]:
-                manifest["objects"][Path(path).name] = upload(bucket, Path(path))
-        seed_dockets(db, client, paths["dockets"], paths["comments"])
+                manifest["objects"][Path(path).name] = upload(bucket, Path(path), existing)
         put(bucket, "baseline.json", json.dumps(manifest).encode())
         print("Published history", manifest["counts"], "empty S3 objects", len(manifest["empty"]))
 
