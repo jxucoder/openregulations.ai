@@ -28,7 +28,6 @@ import {
 } from 'lucide';
 import { esc as e, fmtNum as num } from './lib/format';
 import agencies from './lib/agencies.json';
-import rules from './lib/open-rules.json';
 
 const API = import.meta.env.VITE_WORKER_URL || 'https://openregulations-api.jxucoder.workers.dev';
 const OFFICIAL = 'https://www.regulations.gov';
@@ -78,7 +77,7 @@ function mark(type, id) {
 const logo = `<a class="brand" href="/" aria-label="OpenRegulations.ai home"><img src="/favicon.svg" width="34" height="34" alt="">OpenRegulations<span>.ai</span></a>`;
 function form(values = {}) {
   return `<form action="/search" role="search" class="searchbox">
-    ${icon(Search, 22)}<input name="q" type="search" maxlength="200" aria-label="Search" placeholder="Search by keyword or record ID" value="${e(values.q)}">
+    ${icon(Search, 22)}<input name="q" type="search" maxlength="200" aria-label="Search" placeholder="Search titles or enter a record ID" value="${e(values.q)}">
     ${Object.entries(values)
       .filter(([key]) => !['q', 'page', 'sort', 'id'].includes(key))
       .map(([k, v]) => `<input type="hidden" name="${e(k)}" value="${e(v)}">`)
@@ -152,7 +151,6 @@ function trending(rows) {
     .join('');
 }
 function home() {
-  const open = rules.filter((r) => Date.parse(r.commentEndDate) > Date.now());
   const feeds = {
     featured: { type: 'documents', kind: 'Proposed Rule', dueFrom: day(), sort: 'new' },
     closing: due(7),
@@ -190,10 +188,6 @@ function home() {
           : 'View all recent documents') +
       ' ' +
       icon(ArrowRight, 17);
-    if (key === 'featured' && open.length >= 3) {
-      target.innerHTML = trending(open.slice(0, 5));
-      return;
-    }
     target.innerHTML = loading;
     try {
       const data = await records(feeds[key]);
@@ -202,7 +196,8 @@ function home() {
         (r) => r.openForComment && Date.parse(r.commentEndDate) > Date.now(),
       );
       target.innerHTML =
-        trending(rows.slice(0, 5)) || '<p class="pending">No open documents found in this period.</p>';
+        trending(rows.slice(0, 5)) ||
+        '<p class="pending">No open documents found in this period.</p>';
     } catch {
       if (token === selection)
         target.innerHTML =
@@ -247,9 +242,10 @@ function filters(p) {
   const types = dockets
     ? ['Rulemaking', 'Nonrulemaking']
     : ['Proposed Rule', 'Rule', 'Notice', 'Supporting & Related Material', 'Other'];
-  const field = (k, name) => `<label>${name}<input type="date" name="${k}" value="${e(p[k])}"></label>`;
+  const field = (k, name) =>
+    `<label>${name}<input type="date" name="${k}" value="${e(p[k])}"></label>`;
   return `<details class="filter-panel" ${window.innerWidth > 740 ? 'open' : ''}><summary>${icon(SlidersHorizontal, 18)} Filters</summary><form class="filters" action="/search">
-    ${['q', 'type', 'docket', 'on', 'sort']
+    ${['q', 'type', 'docket', 'sort']
       .filter((k) => p[k])
       .map((k) => `<input type="hidden" name="${k}" value="${e(p[k])}">`)
       .join('')}
@@ -276,7 +272,7 @@ function list(data, p) {
   const pager = (n, label) =>
     `<a href="${search({ ...p, page: n })}" ${n === page ? 'aria-current="page"' : ''}>${label}</a>`;
   return `<div class="result-head"><h2>${num(data.total)} ${data.total === 1 ? 'result' : 'results'}</h2><label>Sort by
-    <select id="sort">${options([...(p.q ? [['relevance', 'Relevance']] : []), ['new', 'Newest first'], ['old', 'Oldest first'], ...(p.type === 'documents' ? [['due', 'Comments due']] : [])], p.sort)}</select></label></div>
+    <select id="sort">${options([['new', 'Newest first'], ['old', 'Oldest first'], ...(p.type === 'documents' ? [['due', 'Comments due']] : [])], p.sort)}</select></label></div>
     ${data.rows.map((r) => card(p.type, r)).join('')}
     ${data.pages > 1 ? `<nav class="pages" aria-label="Result pages">${page > 1 ? pager(page - 1, icon(ChevronLeft)) : ''}${pages.map((n) => pager(n, n)).join('')}${page < data.pages ? pager(page + 1, icon(ChevronRight)) : ''}</nav>` : ''}
     ${data.total > 500 ? '<p class="muted">Showing up to 500 results. Narrow your search to see more specific matches.</p>' : ''}`;
@@ -305,7 +301,6 @@ async function results(p) {
     .join('');
   layout(`<div class="results">${form(p)}<nav class="tabs" aria-label="Search records">${tabs}</nav>
     ${p.docket ? `<p>In docket <a href="${detail('dockets', p.docket)}">${e(p.docket)}</a> · <a href="${search({ type: p.type, q: p.q })}">Search all dockets</a></p>` : ''}
-    ${p.on ? `<p>Comments on one document · <a href="/search?type=comments">Search all comments</a></p>` : ''}
     ${chips ? `<div class="chips">${chips}</div>` : ''}<div class="columns search-results">${filters(p)}<div id="list" aria-live="polite">${loading}</div></div></div>`);
   const target = document.querySelector('#list');
   try {
@@ -313,26 +308,14 @@ async function results(p) {
     target.innerHTML = list(data, p);
     target
       .querySelector('#sort')
-      ?.addEventListener('change', (event) => go(search({ ...p, page: 1, sort: event.target.value })));
+      ?.addEventListener('change', (event) =>
+        go(search({ ...p, page: 1, sort: event.target.value })),
+      );
   } catch (err) {
     target.innerHTML = failure(err.message);
   }
 }
 
-async function docketInfo(id) {
-  const result = await fetch(API + '/docket?id=' + encodeURIComponent(id), { signal });
-  if (!result.ok) return null;
-  const { docket } = await result.json();
-  return {
-    id,
-    title: docket.title,
-    agencyId: docket.agency,
-    dkAbstract: docket.abstract,
-    modifyDate: docket.last_synced_at,
-    mirrored: true,
-    files: [],
-  };
-}
 async function record(type, id) {
   const docket = type === 'dockets',
     doc = type === 'documents';
@@ -343,13 +326,7 @@ async function record(type, id) {
   );
   const target = document.querySelector('#record');
   try {
-    const r = await records({ type, id }).catch(async (err) => {
-      if (docket && /^[\w.-]{2,100}$/.test(id)) {
-        const local = await docketInfo(id);
-        if (local) return local;
-      }
-      throw err;
-    });
+    const r = await records({ type, id });
     if (!target.isConnected) return;
     document.title = (r.title || id) + ' · OpenRegulations.ai';
     const info = [
@@ -357,7 +334,7 @@ async function record(type, id) {
       [label + ' ID', id],
       ['Posted', date(r.postedDate)],
       ['Received', date(r.receiveDate)],
-      [r.mirrored ? 'Last synced' : 'Updated', date(r.lastModifiedDate || r.modifyDate)],
+      ['Updated', date(r.lastModifiedDate || r.modifyDate)],
       ['Effective', date(r.effectiveDate)],
       ['Comment period opens', date(r.commentStartDate)],
       ['Comments due', date(r.commentEndDate)],
@@ -368,7 +345,9 @@ async function record(type, id) {
     const description = r.comment || r.docAbstract || r.dkAbstract;
     const parent = type === 'comments' ? r.commentOnDocumentId : null;
     const body = description ? `<p class="prose-text">${e(description)}</p>` : '';
-    const files = (r.files || []).filter((f) => f.url.startsWith('https://downloads.regulations.gov/'));
+    const files = (r.files || []).filter((f) =>
+      f.url.startsWith('https://downloads.regulations.gov/'),
+    );
     target.innerHTML = `<div class="line"><span class="type">${e(r.docketType || (doc ? r.documentType : label) || label)}</span>${mark(type, id)}</div>
       ${heading(r.title || r.id)}<div class="agency">${e(agency(r.agencyId))}</div>
       <div class="columns detail"><section>
@@ -378,7 +357,7 @@ async function record(type, id) {
       ${body}
       ${files.length ? `<h2 class="section-title">${icon(Download)}Files</h2>${files.map((f) => `<div class="file">${link(f.url, (f.title || 'Download file') + ' (' + (f.format || 'file').toUpperCase() + ')')}</div>`).join('')}` : ''}
       ${!description && !files.length && !docket ? `<p class="file">${link(original, 'Read the complete record on Regulations.gov')}</p>` : ''}
-      ${doc && r.objectId ? `<a class="parent" href="${search({ type: 'comments', on: r.objectId })}">${icon(MessageSquare)} Browse comments on this document</a>` : ''}
+      ${doc && r.docketId ? `<a class="parent" href="${search({ type: 'comments', docket: r.docketId })}">${icon(MessageSquare)} Browse comments in this docket</a>` : ''}
       ${docket ? `<nav class="tabs"><a aria-current="page" href="${search({ type: 'documents', docket: id })}">Documents</a><a href="${search({ type: 'comments', docket: id })}">Comments ${icon(ArrowRight)}</a></nav><div id="related">${loading}</div>` : ''}
       </section><aside class="facts"><h2>${label} details</h2><dl>${info.map(([k, v]) => `<dt>${e(k)}</dt><dd>${e(v)}</dd>`).join('')}</dl>${link(original, 'View original record')}</aside></div>`;
     if (docket) {
@@ -420,8 +399,8 @@ function simple(path) {
       <p>${link(OFFICIAL + '/commenting-guidance', 'Official commenting guidance')} · ${link(OFFICIAL + '/support', 'Regulations.gov help desk')}</p>`;
   } else if (path === '/about') {
     view = `${heading('About OpenRegulations.ai')}<p>This independent site helps you find federal rulemaking documents, dockets, and public comments. OpenRegulations.ai is unaffiliated with the U.S. government.</p>
-      <h2>Where records come from</h2><p>Search results and record details come from the ${link('https://open.gsa.gov/api/regulationsgov/', 'Regulations.gov API')}. Our historical archive uses Mirrulations and Spicy Regs. We check for changes twice a day. New dockets can take longer to appear in the mirror.</p>
-      <p>Featured proposals are drawn from dockets with high public comment volumes. Dates are displayed in U.S. Eastern time. Check the original agency notice for current deadlines.</p>
+      <h2>Where records come from</h2><p>Search and record details use our own archive of public data from Mirrulations and Spicy Regs. Search by record ID or words in a title. Comment searches also include organization names. Comment text is available on individual records when provided. We check for changes twice a day. New dockets can take longer to appear in the mirror.</p>
+      <p>Featured proposals are recent proposed rules with open comment periods. Dates are displayed in U.S. Eastern time. Check the original agency notice for current deadlines.</p>
       <p>${link('https://github.com/jxucoder/openregulations.ai', 'Source code')}</p>`;
   } else view = heading('Page not found') + '<a href="/">Back to home</a>';
   layout(`<div class="simple">${crumbs('OpenRegulations.ai')}${view}</div>`);
@@ -444,7 +423,6 @@ function render() {
     'q',
     'type',
     'docket',
-    'on',
     'agency',
     'page',
     'kind',
@@ -504,7 +482,11 @@ document.addEventListener('click', (event) => {
       key = detail(type, id);
     if (items[key]) delete items[key];
     else
-      items[key] = { id, type, title: b.closest('article,#record').querySelector('h3,h1').textContent };
+      items[key] = {
+        id,
+        type,
+        title: b.closest('article,#record').querySelector('h3,h1').textContent,
+      };
     try {
       localStorage.setItem(savedKey, JSON.stringify(items));
     } catch {

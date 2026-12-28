@@ -3,7 +3,7 @@
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
 
-**AI-powered analysis of federal regulatory comments.** Surface signal from noise in the public rulemaking process.
+The [website](website/README.md) searches our own Supabase archive of Mirrulations records. The public search and detail pages use no Regulations.gov API credentials. The optional analysis tools below have separate requirements.
 
 ## The Problem
 
@@ -30,7 +30,7 @@ OpenRegulations.ai analyzes public comments on [Regulations.gov](https://www.reg
 - Python 3.11+
 - [uv](https://docs.astral.sh/uv/) for package management
 - API Keys:
-  - `REGULATIONS_API_KEY` - [Get free key](https://api.data.gov/signup/)
+  - `REGULATIONS_API_KEY` for the legacy direct-sync CLI only
   - `ANTHROPIC_API_KEY` - [Get from Anthropic](https://console.anthropic.com/)
 
 ### Installation
@@ -96,7 +96,7 @@ openregulations.ai/
 ## Running Jobs
 
 ```bash
-# Sync comments from Regulations.gov
+# Optional legacy direct sync, separate from website search
 uv run python -m src.jobs.sync --docket-id NHTSA-2025-0491
 
 # Run AI analysis
@@ -178,7 +178,7 @@ This project is licensed under the Apache License 2.0 - see the [LICENSE](LICENS
 
 ## Acknowledgments
 
-- Data from [Regulations.gov](https://www.regulations.gov) via their public API
+- Public [Regulations.gov](https://www.regulations.gov) records mirrored via Mirrulations and Spicy Regs
 - AI models from [Anthropic](https://www.anthropic.com) and [OpenAI](https://openai.com)
 - All prompts are open source and available in this repository
 - This is a technical learning project for exploring AI/LLM applications

@@ -1,62 +1,142 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildQuery, records } from './records.js';
+import { gzipSync } from 'node:zlib';
+import { buildQuery, records, searchMirror } from './records.js';
 
-test('only requests recognized collections and bounded pages', () => {
-  for (const q of [
+const parse = (query) => buildQuery(new URLSearchParams(query));
+
+test('validates collections, IDs, search length, dates, and pagination', () => {
+  for (const query of [
     'type=anything',
     'id=../private',
     'page=21',
     'page=0',
     'agency=a/b',
     'dueTo=yesterday',
-  ]) {
-    assert.equal(buildQuery(new URLSearchParams(q)), undefined);
-  }
+    'on=unsupported',
+    'q=one+two+three+four+five+six+seven+eight+nine+ten+eleven+twelve+thirteen',
+  ])
+    assert.equal(parse(query), undefined);
 });
-test('matches a docket query and sorts newest documents first', () => {
-  const u = buildQuery(
-    new URLSearchParams('docket=BLM-2026-0298&agency=BLM&kind=Proposed+Rule&after=2026-12-10'),
-  );
-  assert.equal(u.pathname, '/v4/documents');
-  assert.equal(u.searchParams.get('filter[docketId]'), 'BLM-2026-0298');
-  assert.equal(u.searchParams.get('filter[postedDate][ge]'), '2026-12-10');
-  assert.equal(u.searchParams.get('filter[documentType]'), 'Proposed Rule');
-  assert.equal(u.searchParams.get('sort'), '-postedDate');
-});
-test('redacts submitter contacts, unsafe file URLs and withdrawn content', async () => {
-  const originalFetch = globalThis.fetch;
-  const originalCaches = globalThis.caches;
-  try {
-    globalThis.caches = { default: { match: () => null, put: async () => {} } };
-    for (const withdrawn of [true, false]) {
-      globalThis.fetch = async () =>
-        Response.json({
-          data: {
-            id: 'TEST',
-            attributes: {
-              comment: 'Submitted text',
-              email: 'private',
-              withdrawn,
-              fileFormats: [
-                { fileUrl: 'https://downloads.regulations.gov/TEST/test.pdf' },
-                { fileUrl: 'https://other.example' },
-              ],
-            },
-          },
-        });
-      const r = await records(
-        new Request('https://example.org/records?type=comments&id=TEST'),
-        { REGULATIONS_API_KEY: 'test' },
-        { waitUntil() {} },
-      );
-      const result = await r.json();
-      assert.equal(result.email, undefined);
-      assert.equal(result.comment, withdrawn ? undefined : 'Submitted text');
-      assert.equal(result.files.length, withdrawn ? 0 : 1);
+
+function fixture() {
+  const files = new Map();
+  function index(name, items) {
+    let next = 0;
+    function block(value) {
+      const data = Buffer.isBuffer(value) ? value : Buffer.from(JSON.stringify(value));
+      const ptr = [next++, 0, gzipSync(data).length];
+      files.set(name + '/' + ptr[0], data);
+      return ptr;
     }
-  } finally {
-    globalThis.fetch = originalFetch;
-    globalThis.caches = originalCaches;
+    const directory = (obj) => [[Object.keys(obj).sort().at(-1), block(obj)]];
+    const days = {},
+      ids = {},
+      terms = {},
+      texts = [],
+      calendar = {};
+    const rows = items.map(([id, title, day, due, text, withdrawn], n) => {
+      days[day] = n + 1;
+      ids[id] = n;
+      for (const key of [
+        'aepa',
+        'depa-1',
+        'wrule',
+        ...title
+          .toLowerCase()
+          .split(' ')
+          .map((x) => 'w' + x),
+      ])
+        (terms[key] ||= []).push(n);
+      if (due) (calendar[due] ||= []).push(n);
+      texts.push(text);
+      return [id, title, day, 'EPA-1', withdrawn, n];
+    });
+    if (items.length >= 32) {
+      terms.aepa = { n: items.length, ptr: block(Buffer.alloc(items.length / 8, 255)) };
+    }
+    return {
+      fields: ['id', 'title', 'postedDate', 'docketId', 'withdrawn'],
+      prefix: 'search/' + name,
+      count: items.length,
+      ids: directory(ids),
+      days: block(days),
+      rows: directory({ 0: block(rows) }),
+      texts: directory({ 0: block(texts) }),
+      terms: directory(terms),
+      calendar: block(calendar),
+    };
   }
+  const base = index(
+    'base',
+    Array.from({ length: 32 }, (_, n) => [
+      'EPA-' + n,
+      n === 1 ? 'Obsolete' : 'Public air',
+      n < 16 ? '2026-01-03' : '2026-01-02',
+      n === 31 ? '2026-03-01' : '2026-04-15',
+      'Text ' + n,
+      n === 30 ? 'true' : null,
+    ]),
+  );
+  base.extra = {
+    ...index('new', [
+      ['EPA-1', 'Updated air', '2026-01-04', '2026-03-02', 'Updated text'],
+      ['EPA-32', 'Fresh water', '2026-01-01', null, 'New text'],
+    ]),
+    removed: [1],
+  };
+  return { files, base, read: async (path, ptr) => (ptr ? files.get(path) : base) };
+}
+
+test('intersects keyword and agency filters and replaces old revisions before paging', async () => {
+  const { read } = fixture();
+  const run = (query) => searchMirror(read, parse(query));
+  const first = await run('agency=EPA');
+  assert.equal(first.total, 33);
+  assert.equal(first.rows[0].title, 'Updated air');
+  assert.equal((await run('agency=EPA&page=2')).rows.length, 8);
+  assert.equal((await run('q=obsolete')).total, 0);
+  assert.equal((await run('q=public+air&agency=EPA&docket=EPA-1')).total, 31);
+  assert.equal((await run('q=EPA-1')).total, 1);
+  assert.equal((await run('after=2026-01-02&before=2026-01-02')).total, 16);
+  assert.equal((await run('sort=old')).rows[0].id, 'EPA-32');
+  assert.deepEqual(
+    (await run('dueTo=2026-03-02&sort=due')).rows.map((x) => x.id),
+    ['EPA-31', 'EPA-1'],
+  );
+  assert.equal((await run('id=EPA-30')).comment, undefined);
+  assert.equal(await run('id=EPA-404'), null);
+});
+
+test('loads details only from private Supabase ranges and fails closed on storage errors', async (t) => {
+  const { base, files } = fixture();
+  const root =
+    'https://mirror.example/storage/v1/object/authenticated/mirrulations-history/search/';
+  const original = globalThis.caches;
+  t.after(() => {
+    globalThis.caches = original;
+  });
+  globalThis.caches = { default: { match: () => null, put: async () => {} } };
+  let fail = false;
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    calls.push(url);
+    if (fail) return new Response(null, { status: 500 });
+    assert.equal(options.headers.apikey, 'server-only');
+    if (url === root + 'live-comments.gz') return new Response(gzipSync(JSON.stringify(base)));
+    assert.match(options.headers.Range, /^bytes=0-\d+$/);
+    return new Response(gzipSync(files.get(url.slice(root.length))), { status: 206 });
+  });
+  const run = () =>
+    records(
+      new Request('https://site.example/records?type=comments&id=EPA-1'),
+      { SUPABASE_URL: 'https://mirror.example', INDEX_STORAGE_KEY: 'server-only' },
+      { waitUntil() {} },
+    );
+  const detail = await (await run()).json();
+  assert.equal(detail.comment, 'Updated text');
+  assert.ok(!JSON.stringify(detail).includes('server-only'));
+  fail = true;
+  assert.equal((await run()).status, 503);
+  assert.ok(calls.every((url) => url.startsWith(root)));
 });

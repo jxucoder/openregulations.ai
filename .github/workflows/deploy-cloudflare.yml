@@ -38,13 +38,15 @@ jobs:
 
       - name: Deploy Worker
         env:
-          REGULATIONS_API_KEY: ${{ secrets.REGULATIONS_API_KEY }}
+          INDEX_STORAGE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
         uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           secrets: |
-            REGULATIONS_API_KEY
+            INDEX_STORAGE_KEY
+            SUPABASE_URL
           command: deploy
           workingDirectory: website/worker
 
