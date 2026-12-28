@@ -317,6 +317,8 @@ def dockets_needing_reports(db, max_dockets: int) -> List[str]:
     rows = (
         db.client.table("dockets")
         .select("id, total_comments_at_sync")
+        # Archive-only dockets do not have a live Postgres comment feed.
+        .not_.is_("last_synced_at", "null")
         .gt("total_comments_at_sync", 0)
         .order("total_comments_at_sync", desc=True)
         .limit(CANDIDATE_POOL)

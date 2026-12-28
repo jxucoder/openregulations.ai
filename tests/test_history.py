@@ -2,7 +2,7 @@ import hashlib
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import duckdb
 
@@ -46,3 +46,15 @@ class ArchiveTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 archive.materialize(bucket, root, {path.name: [hashlib.sha256(b"next").hexdigest()]})
             self.assertEqual(path.read_bytes(), b"previous")
+
+    @patch("src.jobs.history.time.sleep")
+    def test_resume_after_read_failure(self, sleep):
+        bucket = Mock()
+        bucket.download.side_effect = [OSError("interrupted"), b"stored"]
+        sha = hashlib.sha256(b"stored").hexdigest()
+        with TemporaryDirectory() as root:
+            path = Path(root) / "comments.parquet"
+            path.write_bytes(b"stored")
+            self.assertEqual(history.upload(bucket, path, {sha}), [sha])
+        bucket.upload.assert_not_called()
+        sleep.assert_called_once_with(1)

@@ -138,7 +138,7 @@ def run_embeddings(max_dockets: int = 5, max_comments_per_docket: int = 1000) ->
     
     # Get dockets with comments but missing embeddings
     # Simple approach: get dockets ordered by comment count
-    dockets = db.client.table("dockets").select("id, total_comments_at_sync").order(
+    dockets = db.client.table("dockets").select("id, total_comments_at_sync").not_.is_("last_synced_at", "null").order(
         "total_comments_at_sync", desc=True
     ).limit(max_dockets * 2).execute()
     

@@ -125,7 +125,7 @@ def export_all(max_dockets: int = 10, max_comments: int = 5000) -> List[Path]:
     """Export all dockets that have comments."""
     db = get_client()
 
-    result = db.client.table("dockets").select("id, total_comments_at_sync").order(
+    result = db.client.table("dockets").select("id, total_comments_at_sync").not_.is_("last_synced_at", "null").order(
         "total_comments_at_sync", desc=True
     ).limit(max_dockets).execute()
 
