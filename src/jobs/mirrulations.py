@@ -3,6 +3,7 @@
 import hashlib
 import re
 import threading
+from contextlib import contextmanager
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -63,7 +64,8 @@ def latest_inventory():
     return stamp, date
 
 
-def discover(stamp, since):
+@contextmanager
+def inventory_files(stamp):
     """Read only verified inventory partitions, then free the runner's disk."""
     parts = get(ROOT + stamp + "/manifest.json").json()["files"]
     with TemporaryDirectory() as temp:
@@ -80,6 +82,11 @@ def discover(stamp, since):
 
         with ThreadPoolExecutor(5) as pool:
             files = list(pool.map(download, parts))
+        yield files
+
+
+def discover(stamp, since):
+    with inventory_files(stamp) as files:
         return inventory_dockets(files, since)
 
 
@@ -157,13 +164,18 @@ def sync_one(client, pool, agency, docket, since, started, existing):
     return len(changes)
 
 
-def tracked(client):
+def tracked(client, live=False):
     result = {}
     while True:
-        rows = client.table("dockets").select("id,agency").order("id").range(
-            len(result), len(result) + 499).execute().data
+        query = client.table("dockets").select("id,agency").order("id")
+        if live:
+            query = query.not_.is_("last_synced_at", "null")
+        if result:
+            query = query.gt("id", cursor)
+        rows = query.limit(1000).execute().data
         if not rows:
             return result
+        cursor = rows[-1]["id"]
         result.update({r["id"]: r["agency"] for r in rows})
 
 
@@ -187,7 +199,7 @@ def main():
         live_since = datetime.fromisoformat(previous[0]["started_at"]) - timedelta(minutes=5)
     log = db.log_sync_start(JOB + stamp)
     try:
-        known = tracked(client)
+        known = tracked(client, live=True)
         discovered = discover(stamp, since) if last != stamp else {}
         targets = known | discovered
         print(f"Inventory {stamp}, tracked {len(known)}, new {len(targets)-len(known)}")
@@ -195,7 +207,7 @@ def main():
         with ThreadPoolExecutor(12) as pool:
             for docket, agency in sorted(targets.items()):
                 count += sync_one(client, pool, agency, docket,
-                                  live_since if docket in known else since, started, docket in known)
+                                  min(live_since, since) if docket in discovered and docket not in known else live_since, started, docket in known)
         db.log_sync_complete(log, records_fetched=count)
         print(f"Synced {len(targets)} dockets, {count} comment upserts")
     except Exception as exc:
