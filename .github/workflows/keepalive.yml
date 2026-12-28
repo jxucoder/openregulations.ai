@@ -25,8 +25,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          for wf in sync.yml generate-reports.yml analyze.yml claude-analyze.yml keepalive.yml; do
+          for wf in mirrulations.yml generate-reports.yml analyze.yml claude-analyze.yml keepalive.yml; do
             before=$(gh api "repos/$GH_REPO/actions/workflows/$wf" --jq .state)
+            if [ "$before" = disabled_manually ]; then continue; fi
             gh api -X PUT "repos/$GH_REPO/actions/workflows/$wf/enable"
             after=$(gh api "repos/$GH_REPO/actions/workflows/$wf" --jq .state)
             echo "$wf: $before -> $after"

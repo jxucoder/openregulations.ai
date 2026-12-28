@@ -1,0 +1,27 @@
+name: Mirrulations Sync
+
+on:
+  schedule:
+    - cron: '37 5,17 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mirrulations-supabase
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv run --frozen --with duckdb==2.0.1 python -m unittest discover -s tests
+      - name: Sync public comments and dockets
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+        run: uv run --frozen --with duckdb==2.0.1 python -u -m src.jobs.mirrulations

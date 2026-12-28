@@ -124,9 +124,15 @@ uv run ruff format .
 ### GitHub Actions
 
 The repo includes workflows for:
-- **Daily sync** - Fetch new comments every 6 hours
+- **Mirrulations Sync** runs at 05:37 and 17:37 UTC. Each run lists current S3 objects for tracked dockets and uses the [daily inventory](https://registry.opendata.aws/mirrulations/) to discover changed dockets across agencies. GitHub may delay scheduled runs.
 - **Analysis** - Run AI analysis daily
 - **Website** - Deploy to GitHub Pages on push
+
+The scheduled import upserts docket metadata and comment JSON from Mirrulations into Supabase.
+It starts one day before the latest inventory timestamp and skips historical backfill,
+binary attachments and physical deletions. New dockets can lag until the next inventory.
+The most recent completed mirrulations entry in sync_log records the inventory and live
+scan checkpoint. Rerun the workflow after a failure. The legacy sync.yml is manual only.
 
 See `.github/workflows/` for configuration.
 

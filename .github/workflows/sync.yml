@@ -1,9 +1,6 @@
 name: Daily Sync
 
 on:
-  schedule:
-    - cron: '0 7 * * *'  # Daily at 7am UTC
-
   workflow_dispatch:
     inputs:
       docket_id:
