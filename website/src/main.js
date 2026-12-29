@@ -29,6 +29,7 @@ import {
 } from 'lucide';
 import { esc as e, fmtNum as num } from './lib/format';
 import { highlight, readable, notesCSV } from './lib/reading.js';
+import { docketId as tribalRightsId, analysis, bindAnalysis } from './lib/tribalRights.js';
 import agencies from './lib/agencies.json';
 
 const API = import.meta.env.VITE_WORKER_URL || 'https://openregulations-api.jxucoder.workers.dev';
@@ -476,6 +477,7 @@ async function record(type, id, context) {
       .join('');
     target.innerHTML = `<div class="line"><span class="type">${e(r.docketType || (doc ? r.documentType : label) || label)}</span>${mark(type, id)}</div>
       ${heading(r.title || r.id)}<div class="agency">${e(agency(r.agencyId))}</div>
+      ${docket && id === tribalRightsId ? analysis(search({ type: 'comments', docket: id })) : ''}
       <div class="columns detail"><section>
       ${!docket && r.docketId ? `<a class="parent" href="${detail('dockets', r.docketId)}">${icon(FolderOpen)} View docket ${e(r.docketId)}</a>` : ''}
       ${parent ? `<a class="parent" href="${detail('documents', parent)}">View the document this comment addresses ${icon(ArrowRight)}</a>` : ''}
@@ -488,6 +490,8 @@ async function record(type, id, context) {
       ${docket ? `<nav class="tabs"><a aria-current="page" href="${search({ type: 'documents', docket: id })}">Documents</a><a href="${search({ type: 'comments', docket: id })}">Comments ${icon(ArrowRight)}</a></nav><div id="related">${loading}</div>` : ''}
       ${comment && !r.withdrawn ? noteForm(id) : ''}
       </section><aside class="facts"><h2>${label} details</h2><dl>${info.map(([k, v]) => `<dt>${e(k)}</dt><dd>${e(v)}</dd>`).join('')}</dl>${link(original, 'View original record')}</aside></div>`;
+    const brief = target.querySelector('.brief');
+    if (brief) bindAnalysis(brief);
     if (comment && !r.withdrawn) bindNotes(target, r);
     const panel = target.querySelector('[data-preview]');
     if (panel) showPassages(panel);

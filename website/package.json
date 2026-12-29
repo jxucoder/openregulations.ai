@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node --test worker/records.test.js"
+    "test": "node --test worker/records.test.js src/lib/tribalRights.test.js"
   },
   "dependencies": {
     "@fontsource-variable/public-sans": "^6.0.1",
