@@ -1,0 +1,37 @@
+name: Mirror extracted text
+on: workflow_dispatch
+permissions:
+  contents: read
+concurrency:
+  group: derived-bootstrap
+  cancel-in-progress: false
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      stamp: ${{ steps.prepare.outputs.stamp }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - id: prepare
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+        run: uv run --frozen --with duckdb==2.0.1 --with zstandard python -u -m src.jobs.derived
+  mirror:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          STAMP: ${{ needs.plan.outputs.stamp }}
+          SHARD: ${{ matrix.shard }}
+        run: uv run --frozen --with duckdb==2.0.1 --with zstandard python -u -m src.jobs.derived
