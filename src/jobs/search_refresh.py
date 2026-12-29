@@ -34,7 +34,8 @@ def overlay(db, bucket, root, table, base, files, prefix):
     materialize(bucket, maps, {table + ".parquet": base["mapping"]})
     removed = db.execute(f"""SELECT n FROM read_parquet(?) SEMI JOIN changes
         ON id=upper({ident}) ORDER BY n""", [str(maps / (table + ".parquet"))]).fetchall()
-    extra = build(db, bucket, table, prefix, "SELECT * FROM changes", root / "overlay.parquet")
+    extra = build(db, bucket, table, prefix, "SELECT * FROM changes", root / "overlay.parquet",
+                  group_comments=table == "comments")
     if table == "comments":
         from src.jobs.derived import save
         recent = root / "recent.parquet"
@@ -85,7 +86,7 @@ def refresh():
         parts = {name: hashes for name, hashes in sorted(files.items()) if name.startswith(table + "-")}
         version = hashlib.sha256(encode([meta["prefix"], parts])).hexdigest()[:20]
         if table == "comments":
-            version = hashlib.sha256(("text-v1" + version).encode()).hexdigest()[:20]
+            version = hashlib.sha256(("text-groups-v1" + version).encode()).hexdigest()[:20]
         prefix = f"search/updates/{version}/{table}"
         prior = previous.get(table, {}).get("extra", {})
         if parts:
@@ -96,6 +97,10 @@ def refresh():
                     meta["extra"] = overlay(db, bucket, root, table, meta, parts, prefix)
         if previous.get(table, {}).get("prefix") == meta["prefix"] and "calendar" in previous[table]:
             meta["calendar"] = previous[table]["calendar"]
+        if table == "comments":
+            group_path = meta["prefix"] + "/bodies-v1"
+            if any(item["name"] == "meta.json" for item in bucket.list(group_path, {"search": "meta.json"})):
+                meta["groups"] = json.loads(bucket.download(group_path + "/meta.json"))
         prepare(bucket, meta)
         if "extra" in meta:
             prepare(bucket, meta["extra"])

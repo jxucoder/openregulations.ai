@@ -54,6 +54,25 @@ class SearchTest(unittest.TestCase):
             block = store.block(extra, extra["rows"][0][1])["0"]
             self.assertEqual(store.block(extra, block)[0][extra["fields"].index("title")], "Run 12")
 
+    def test_whole_body_grouping_before_pagination(self):
+        from src.jobs.comment_groups import group_index
+        store = MemoryBucket()
+        pack = search_index.Pack(store, "search/groups")
+        with duckdb.connect() as db:
+            db.execute("CREATE TABLE inputs(docket_id VARCHAR, n INT, comment VARCHAR, posted_date DATE)")
+            body = "I am writing about an important issue. " * 10
+            for i, text in enumerate([body, body.replace(" ", "  "), body+"Different ending",
+                                      "See attachment", None, body]):
+                db.execute("INSERT INTO inputs VALUES (?, ?, ?, ?)",
+                           ["B" if i == 5 else "A", i, text, "2026-01-01"])
+            head = group_index(db, pack, "SELECT * FROM inputs")
+        pack.close()
+        meta = {"prefix": pack.prefix}
+        page = store.block(meta, head[0][1])
+        groups = store.block(meta, page["A"])
+        self.assertEqual(sorted(g[1:] for g in groups), [[0, 1], [2]])
+        self.assertEqual(store.block(meta, page["B"])[0][1:], [5])
+
     def test_deadlines_use_eastern_date(self):
         store = MemoryBucket()
         pack = search_index.Pack(store, "search/docs")

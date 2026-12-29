@@ -88,7 +88,7 @@ def projection(table):
     return fields
 
 
-def build(db, bucket, table, prefix, source, mapping):
+def build(db, bucket, table, prefix, source, mapping, *, group_comments=False):
     if sys.byteorder != "little":
         raise RuntimeError("The index requires little-endian uint32 postings")
     fields = projection(table)
@@ -165,6 +165,12 @@ def build(db, bucket, table, prefix, source, mapping):
                 yield i, pack.block([v[0] for v in batch])
             assert seen == count
         meta["texts"] = directory(pack, texts(), 512)
+    if group_comments:
+        from src.jobs.comment_groups import group_index
+        meta["groups"] = {"prefix": prefix, "ids": group_index(db, pack, """
+            SELECT n, docket_id, posted_date, comment
+            FROM ordered JOIN (SELECT comment_id, comment FROM source) USING(comment_id)
+        """)}
     pack.close()
     print(table, pack.part, "parts uploaded")
     return meta
