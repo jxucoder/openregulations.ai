@@ -46,3 +46,4 @@ jobs:
             uv run --frozen --with duckdb==2.0.1 python -u -m src.jobs.search_index
           fi
           uv run --frozen --with duckdb==2.0.1 python -u -m src.jobs.search_refresh
+          uv run --frozen --with duckdb==2.0.1 python -u -m src.jobs.attachments
