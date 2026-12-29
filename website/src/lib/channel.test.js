@@ -32,3 +32,10 @@ test('posting analysis groups only the current page and links each source', () =
   for (const row of rows) assert.ok(html.includes('/comment/' + row.id));
   assert.match(pageAnalysis([], String), /No matching messages/);
 });
+
+test('short submissions remain intact and long ones can be opened in full', () => {
+  const text = 'body '.repeat(160).trim();
+  assert.equal(excerpt(text), text);
+  assert.ok(excerpt(text + text).endsWith('…'));
+  assert.equal(excerpt(text + text, Infinity), text + text);
+});

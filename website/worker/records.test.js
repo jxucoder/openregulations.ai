@@ -309,3 +309,17 @@ test('groups full text across search pages and refreshed rows, keeping the earli
   assert.equal((await run('&q=air')).submissions, undefined);
   assert.equal((await run('&copies=EPA-29')).total, 0);
 });
+
+test('feed reads page bodies in shared blocks and keeps list-only queries light', async () => {
+  const { read } = fixture();
+  const run = (suffix) => searchMirror(read, parse('type=comments&docket=EPA-1' + suffix));
+  const meta = await run('');
+  const feed = await run('&feed=1');
+  assert.equal(meta.rows[0].comment, undefined);
+  assert.equal(feed.rows[0].comment, 'Updated text');
+  assert.equal(feed.rows[1].comment, 'Text 0');
+  assert.deepEqual(
+    feed.rows.map((r) => r.id),
+    meta.rows.map((r) => r.id),
+  );
+});

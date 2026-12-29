@@ -1,3 +1,4 @@
+import { bindDockets } from './lib/workspace.js';
 import { copyStrip, bindCopies } from './lib/copies.js';
 import { bindMessages } from './lib/channel.js';
 import { avatar, byline } from './lib/thread.js';
@@ -70,9 +71,18 @@ const due = (n) => ({ type: 'documents', dueFrom: day(), dueTo: day(n - 1), sort
 const recent = (n) => ({ type: 'documents', after: day(1 - n), before: day() });
 const main = document.querySelector('#app');
 const savedKey = 'openregulations.saved.v1';
+let savedCache;
+window.addEventListener('storage', (event) => {
+  if (event.key === savedKey || event.key === null) savedCache = null;
+});
+function writeSaved(items) {
+  const value = JSON.stringify(items);
+  if (value !== localStorage.getItem(savedKey)) localStorage.setItem(savedKey, value);
+  savedCache = items;
+}
 function saved() {
   try {
-    return JSON.parse(localStorage.getItem(savedKey) || '{}');
+    return (savedCache ??= JSON.parse(localStorage.getItem(savedKey) || '{}'));
   } catch {
     return {};
   }
@@ -113,8 +123,30 @@ function layout(content, home = false) {
     <nav><a href="/about">About</a><a href="/support">Commenting guide</a>${link(OFFICIAL + '/bulkdownload', 'Bulk download')}</nav></div></footer>`;
 }
 let signal;
-async function records(params) {
-  const r = await fetch(API + '/records?' + query(params), { signal });
+const recentReads = new Map();
+function records(params) {
+  const key = query(
+    Object.fromEntries(Object.entries(params).sort(([a], [b]) => a.localeCompare(b))),
+  );
+  const cached = recentReads.get(key);
+  if (cached && cached.until > Date.now() && !cached.signal?.aborted) return cached.promise;
+  const entry = { signal, until: Date.now() + 120000 };
+  entry.promise = readRecords(key, signal).then(
+    (data) => {
+      entry.signal = null;
+      return data;
+    },
+    (error) => {
+      if (recentReads.get(key) === entry) recentReads.delete(key);
+      throw error;
+    },
+  );
+  if (recentReads.size >= 50) recentReads.delete(recentReads.keys().next().value);
+  recentReads.set(key, entry);
+  return entry.promise;
+}
+async function readRecords(key, signal) {
+  const r = await fetch(API + '/records?' + key, { signal });
   if (!r.ok)
     throw new Error(
       r.status === 404
@@ -289,7 +321,7 @@ function bindNotes(target, r) {
     event.preventDefault();
     const note = form.elements.note.value.trim();
     const key = detail('comments', r.id);
-    const items = saved();
+    const items = { ...saved() };
     if (!items[key] && !note) {
       status.textContent = 'Enter a note first.';
       return;
@@ -297,7 +329,7 @@ function bindNotes(target, r) {
     const { id, docketId, title, agencyId, postedDate } = r;
     items[key] = { id, docketId, title: title || id, agencyId, postedDate, type: 'comments', note };
     try {
-      localStorage.setItem(savedKey, JSON.stringify(items));
+      writeSaved(items);
     } catch {
       status.textContent = 'Could not save on this device.';
       return;
@@ -425,29 +457,29 @@ function renderChannel(p, chips) {
   const comments = (id) => search({ type: 'comments', docket: id });
   main.innerHTML = `<main id="main" tabindex="-1" class="slack">
     <div class="workspace-bar">${logo}${form(p)}<a href="/saved">${icon(Bookmark, 16)} Saved</a></div>
-    <nav class="workspace-tabs" aria-label="Workspace panes">${['Dockets', 'Messages', 'Analysis'].map((label, i) => `<button data-tab="${i}" aria-pressed="${i === 1}">${label}</button>`).join('')}</nav>
+    <nav class="workspace-tabs" aria-label="Workspace panes">${['Dockets', 'Messages', 'Details'].map((label, i) => `<button data-tab="${i}" aria-pressed="${i === 1}">${label}</button>`).join('')}</nav>
     <div class="workspace" data-pane="1">
     <aside class="channels">
       <div class="workspace-title">${icon(FolderOpen, 20)} Dockets</div>
       <nav aria-label="Dockets">
         <a href="${comments()}" ${!docket ? 'aria-current="page"' : ''}>${icon(MessageSquare, 16)} All comments</a>
         <a href="/search?type=dockets">${icon(Search, 16)} Find a docket</a>
-        ${docket ? `<b>Current docket</b><a aria-current="page" href="${comments(docket)}"># &nbsp;${e(docket)}</a>` : ''}
-        ${docket !== tribalRightsId ? `<b>With analysis</b><a href="${comments(tribalRightsId)}"># &nbsp;${tribalRightsId}</a>` : ''}
-        <b>Recent discussions</b>
+        <a href="/explore">${icon(Landmark, 16)} Explore regulations</a>
+        <b>Agency channels</b>
         <div class="docket-list">Loading…</div>
       </nav>
       <a class="workspace-about" href="/about">About this independent archive</a>
     </aside>
     <section class="conversation">
-      <div class="channel-heading"><h1><span>#</span> ${e(name)}</h1>
+      <div class="channel-heading"><h1>${docket ? `<button class="docket-summary" aria-haspopup="dialog"><strong># ${e(name)} ⌄</strong><small>Docket information</small></button>` : 'All comments'}</h1>
       <button data-filters aria-expanded="false">${icon(SlidersHorizontal, 16)} Filters</button></div>
       <div class="message-filters" hidden>${filters(p)}</div>
       ${docket ? `<div class="channel-links"><strong>${icon(MessageSquare, 15)} Messages</strong><a href="${search({ type: 'documents', docket })}">${icon(FileText, 15)} Documents</a><a href="${detail('dockets', docket)}">Overview</a></div>` : ''}
       ${chips ? `<div class="chips">${chips}</div>` : ''}
       <div id="list">${loading}</div>
     </section>
-    <aside class="reader" aria-label="Analysis"><div class="reader-title">${icon(Landmark, 18)} Analysis</div><div class="reader-content">${docket === tribalRightsId ? analysis(comments(docket)) : loading}</div></aside>
+    <aside class="reader" aria-label="Reading pane"><div class="reader-title"><button data-side="analysis" aria-pressed="true">${icon(Landmark, 17)} Analysis</button><button data-side="message" aria-pressed="false">${icon(MessageSquare, 16)} Message</button></div><div class="selected-message" hidden><p>Select a comment to read it here.</p></div><div class="reader-content">${docket === tribalRightsId ? analysis(comments(docket)) : loading}</div></aside>
+    <dialog class="docket-dialog" aria-label="Docket information"><form method="dialog"><button aria-label="Close">${icon(X)}</button></form><div class="docket-body">${loading}</div></dialog>
     </div></main>`;
   const root = main.querySelector('.workspace');
   const brief = root.querySelector('.brief');
@@ -466,22 +498,7 @@ function renderChannel(p, chips) {
     toggle.setAttribute('aria-expanded', String(!panel.hidden));
     root.querySelector('.conversation').scrollTop = 0;
   };
-  const list = root.querySelector('.docket-list');
-  records({ type: 'comments', sort: 'new' })
-    .then(({ rows }) => {
-      const ids = [
-        ...new Set(
-          rows.map((r) => r.docketId).filter((id) => id && id !== docket && id !== tribalRightsId),
-        ),
-      ];
-
-      list.innerHTML = ids
-        .map((id) => `<a href="${comments(id)}"><span>#</span>${e(id)}</a>`)
-        .join('');
-    })
-    .catch(() => {
-      list.innerHTML = '<a href="/search?type=dockets">Browse dockets</a>';
-    });
+  bindDockets(root, docket, { records, agency, date, link, official: OFFICIAL });
 }
 function messages(rows, p) {
   let previous;
@@ -503,6 +520,7 @@ function messages(rows, p) {
       ${r.copyCount ? `<time title="Earliest posting day. Ties use the lowest comment ID.">First posted ${e(date(r.postedDate))}</time>` : ''}
       ${mark('comments', r.id)}</div>
       <button type="button" class="open-message" aria-label="Read submission ${e(r.id)}"><span class="message-text">Loading comment…</span></button>
+      <button type="button" class="read-more" hidden>Read more →</button>
       <button type="button" class="message-files" hidden>${icon(Paperclip, 17)}<span></span><small></small></button>
       ${r.attachmentMatch ? '<small class="attachment-match">Match in attachment</small>' : ''}
       ${copyStrip(r)}
@@ -572,7 +590,13 @@ async function results(p) {
       !p.after &&
       !p.before &&
       !p.agency;
-    const data = await (group ? records({ ...p, group: 1 }).catch(() => records(p)) : records(p));
+    const data =
+      p.type === 'comments'
+        ? await records({ ...p, group: group ? 1 : null, feed: 1 }).catch((error) => {
+            if (error.name === 'AbortError') throw error;
+            return records(p);
+          })
+        : await records(p);
     if (!target.isConnected) return;
     target.innerHTML = list(data, p);
     if (data.submissions > data.total) bindCopies(target, records, p.docket, date);
@@ -747,7 +771,8 @@ function render() {
   );
   const match = path.match(/^\/(docket|document|comment)\/([\w.-]{2,100})$/);
   document.title = 'OpenRegulations.ai · Explore federal regulations';
-  if (path === '/') home();
+  if (path === '/') results({ type: 'comments', docket: tribalRightsId });
+  else if (path === '/explore') home();
   else if (path === '/search' || Object.hasOwn(kinds, path.substring(1))) {
     document.title = 'Search · OpenRegulations.ai';
     results(path === '/search' ? p : { ...p, type: path.substring(1) });
@@ -788,7 +813,7 @@ document.addEventListener('click', (event) => {
   const b = event.target.closest('[data-save]');
   if (b) {
     const { type, save: id } = b.dataset;
-    const items = saved(),
+    const items = { ...saved() },
       key = detail(type, id);
     if (items[key]?.note && !confirm('Remove this bookmark and its note from this browser?'))
       return;
@@ -800,7 +825,7 @@ document.addEventListener('click', (event) => {
         title: b.closest('article,#record').querySelector('h3,h1').textContent,
       };
     try {
-      localStorage.setItem(savedKey, JSON.stringify(items));
+      writeSaved(items);
     } catch {
       alert('This browser cannot store bookmarks.');
       return;

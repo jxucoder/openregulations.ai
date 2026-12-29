@@ -72,7 +72,7 @@ export async function groupHits(hits, collections, readIndex, q) {
       const first = thread[0];
       const count = Math.min(thread.length - 1, budget, 6);
       budget -= count;
-      const row = await first.c.row(first.n);
+      const row = await first.c.message(first.n, q.feed === '1');
       if (thread.length > 1) {
         row.copyCount = thread.length - 1;
         row.latestDay = thread.at(-1).date;

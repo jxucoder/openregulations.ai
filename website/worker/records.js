@@ -119,6 +119,20 @@ function collection(read, meta) {
     delete r.fileUrl;
     return r;
   }
+  async function message(n, feed) {
+    if (!feed) return row(n);
+    try {
+      const record = await row(n, true);
+      if (record.comment?.length > 12000) {
+        record.comment = record.comment.slice(0, 12000);
+        record.truncated = true;
+      }
+      return record;
+    } catch {
+      // Fall back to loading this message on demand if a text block is unavailable.
+      return { ...(await row(n)), truncated: true };
+    }
+  }
   async function term(key) {
     const ref = await lookup(meta.terms, key);
     if (!ref || Array.isArray(ref)) return { list: ref || [] };
@@ -127,7 +141,7 @@ function collection(read, meta) {
       ? { bits: new Uint8Array(data), count: ref.n }
       : { list: new Uint32Array(data) };
   }
-  return { meta, block, row, term, id: (key) => lookup(meta.ids, key.toUpperCase()) };
+  return { meta, block, row, message, term, id: (key) => lookup(meta.ids, key.toUpperCase()) };
 }
 
 function lowerBound(list, value) {
@@ -308,7 +322,7 @@ export async function searchMirror(read, q) {
     );
   const rows = await Promise.all(
     hits.slice((q.page - 1) * 25, q.page * 25).map(async ({ c, n }) => {
-      const row = await c.row(n);
+      const row = await c.message(n, q.feed === '1' && q.type === 'comments');
       if (c.sources?.some((f) => contains(f.attachment, n))) row.attachmentMatch = true;
       return row;
     }),
@@ -356,6 +370,18 @@ export async function records(request, env, ctx) {
         // A file index outage must not hide the comment itself.
         if (!q.preview) return response({ ...data, attachmentsUnavailable: true });
       }
+    }
+    if (q.type === 'comments' && !q.id && !q.copies && q.feed === '1') {
+      // Shared index blocks are read once for the entire page.
+      await Promise.all(
+        data.rows.map(async (item) => {
+          try {
+            item.files = await commentFiles(read, item);
+          } catch {
+            item.attachmentsUnavailable = true;
+          }
+        }),
+      );
     }
     const result = response(q.preview ? await preview(data, q) : data);
     // Do not cache an ungrouped fallback while the copy index is being built.

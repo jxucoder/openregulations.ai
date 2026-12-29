@@ -2,7 +2,7 @@ import { esc as e } from './format.js';
 import { byline } from './thread.js';
 import { highlight, readable } from './reading.js';
 
-export function excerpt(comment, limit = 300) {
+export function excerpt(comment, limit = 900) {
   const text = readable(comment)
     .replace(/<br\s*\/?\s*>/gi, '\n')
     .trim();
@@ -15,107 +15,108 @@ export function bindMessages(root, params, tools) {
   const panel = root.querySelector('.reader-content');
   if (!panel.querySelector('.brief')) panel.innerHTML = pageAnalysis(tools.rows, tools.date);
   const term = params.scope === 'attachments' ? '' : params.q;
-  const queue = [];
-  const requests = new Map();
-  let active,
-    running = 0;
-  const load = (id) => {
-    if (!requests.has(id))
-      requests.set(
-        id,
-        records({ type: 'comments', id }).catch((error) => {
-          requests.delete(id);
-          throw error;
-        }),
-      );
-    return requests.get(id);
-  };
-  async function pump() {
-    if (signal.aborted || running >= 3 || !queue.length) return;
-    const row = queue.shift();
-    const preview = row.querySelector('.message-text');
-    running++;
-    try {
-      const r = await load(row.dataset.message);
-      const body = r.withdrawn ? 'Withdrawn' : excerpt(r.comment);
-      preview.innerHTML = highlight(
-        body || (r.files?.length ? 'See attached submission.' : 'No text available.'),
-        term,
-      );
-      if (!r.withdrawn && r.files?.length) {
-        const files = row.querySelector('.message-files');
-        files.hidden = false;
-        files.querySelector('span').textContent = r.files[0].title || 'Attachment';
-        files.querySelector('small').textContent = [
-          r.files[0].format?.toUpperCase(),
-          r.files.length > 1 ? '+' + (r.files.length - 1) + ' more' : '',
-        ]
-          .filter(Boolean)
-          .join(' · ');
-      }
-    } catch {
-      preview.textContent = 'Open the submission to retry.';
-    } finally {
-      running--;
-      pump();
+  const items = new Map(tools.rows.map((item) => [item.id, item]));
+  const selected = root.querySelector('.selected-message');
+  const buttons = root.querySelectorAll('[data-side]');
+  const reader = root.querySelector('.reader');
+  let active;
+  const positions = { analysis: 0, message: 0 };
+  function switchSide(mode) {
+    positions[panel.hidden ? 'message' : 'analysis'] = reader.scrollTop;
+    panel.hidden = mode !== 'analysis';
+    selected.hidden = !panel.hidden;
+    for (const button of buttons)
+      button.setAttribute('aria-pressed', String(button.dataset.side === mode));
+    reader.scrollTop = positions[mode];
+  }
+  for (const button of buttons) button.onclick = () => switchSide(button.dataset.side);
+  function show(row, r) {
+    const body = r.withdrawn ? 'Withdrawn' : excerpt(r.comment, Infinity);
+    row.querySelector('.message-text').innerHTML = highlight(
+      excerpt(body) || (r.files?.length ? 'See attached submission.' : 'No text available.'),
+      term,
+    );
+    row.querySelector('.read-more').hidden = !(body.length > 900 || r.truncated);
+    if (!r.withdrawn && r.files?.length) {
+      const files = row.querySelector('.message-files');
+      files.hidden = false;
+      files.querySelector('span').textContent = r.files[0].title || 'Attachment';
+      files.querySelector('small').textContent = [
+        r.files[0].format?.toUpperCase(),
+        r.files.length > 1 ? '+' + (r.files.length - 1) + ' more' : '',
+      ]
+        .filter(Boolean)
+        .join(' · ');
     }
   }
-  const observer = new IntersectionObserver(
-    (entries) => {
-      for (const entry of entries) {
-        if (!entry.isIntersecting) continue;
-        observer.unobserve(entry.target);
-        queue.push(entry.target);
-        pump();
-      }
-    },
-    { rootMargin: '120px' },
-  );
-  for (const row of root.querySelectorAll('[data-message]')) observer.observe(row);
-  signal.addEventListener('abort', () => observer.disconnect(), { once: true });
-  function close() {
-    if (!active) return;
-    active.removeAttribute('aria-current');
-    active.querySelector('.open-message').setAttribute('aria-expanded', 'false');
-    active.querySelector('.full-message')?.remove();
-    active.querySelector('.open-message').focus({ preventScroll: true });
-    active = null;
+  const observer = new IntersectionObserver((entries) => {
+    for (const { target, isIntersecting } of entries) {
+      if (!isIntersecting) continue;
+      observer.unobserve(target);
+      const id = target.dataset.message;
+      records({ type: 'comments', id })
+        .then((r) => {
+          items.set(id, r);
+          show(target, r);
+        })
+        .catch(() => {
+          target.querySelector('.message-text').textContent = 'Open the submission to retry.';
+        });
+    }
+  });
+  for (const row of root.querySelectorAll('[data-message]')) {
+    const item = items.get(row.dataset.message);
+    if (item.withdrawn || item.files || item.attachmentsUnavailable) show(row, item);
+    else observer.observe(row);
   }
+  signal.addEventListener('abort', () => observer.disconnect(), { once: true });
   root.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') close();
+    if (
+      event.key === 'Escape' &&
+      active &&
+      !selected.hidden &&
+      !root.querySelector('dialog[open]')
+    ) {
+      switchSide('analysis');
+      root.parentElement.querySelector('[data-tab="1"]').click();
+      active.querySelector('.open-message').focus({ preventScroll: true });
+    }
   });
   root.addEventListener('click', async (event) => {
     const row = event.target.closest('[data-message]');
     if (
       !row ||
-      event.target.closest('a,details,[data-save],.full-message,.copies') ||
+      event.target.closest('a,details,[data-save],.copies') ||
       window.getSelection()?.toString()
     )
       return;
-    if (row === active) {
-      close();
-      return;
-    }
-    close();
+    active?.removeAttribute('aria-current');
     active = row;
     row.setAttribute('aria-current', 'true');
-    const button = row.querySelector('.open-message');
-    button.setAttribute('aria-expanded', 'true');
-    button.focus({ preventScroll: true });
-    const content = document.createElement('div');
-    content.className = 'full-message';
-    row.querySelector('.message-files').after(content);
     const id = row.dataset.message;
     const url = e(row.querySelector('h3 a').getAttribute('href'));
     const actions = `<div class="reader-actions"><a href="${url}">Full record & notes</a>${link(official + '/comment/' + encodeURIComponent(id), 'Original')}</div>`;
-    content.innerHTML = 'Loading submission…' + actions;
-    try {
-      const r = await load(id);
-      if (!content.isConnected) return;
-      const body = r.withdrawn ? 'Withdrawn' : excerpt(r.comment, Infinity);
-      content.innerHTML = `<p class="prose-text">${highlight(body || 'No comment text available.', term)}</p>${r.withdrawn ? '' : attachments(r)}${actions}`;
-    } catch {
-      content.innerHTML = 'Could not load this submission.' + actions;
+    switchSide('message');
+    reader.scrollTop = 0;
+    if (window.matchMedia('(max-width:960px)').matches)
+      root.parentElement.querySelector('[data-tab="2"]').click();
+    let r = items.get(id);
+    function paint(item) {
+      if (active !== row) return;
+      selected.innerHTML = `<h2>${e(byline(item))}</h2><small>${e(tools.date(item.postedDate))} · ${e(item.id)}</small>
+       <p class="prose-text">${highlight(item.withdrawn ? 'Withdrawn' : excerpt(item.comment, Infinity) || 'No comment text available.', term)}</p>
+       ${item.withdrawn ? '' : attachments(item)}${item.truncated ? '<p>Loading full comment…</p>' : ''}${actions}`;
+    }
+    paint(r);
+    if (r.truncated || r.attachmentsUnavailable || !r.files) {
+      try {
+        r = await records({ type: 'comments', id });
+        items.set(id, r);
+        show(row, r);
+        paint(r);
+      } catch {
+        if (active === row) selected.innerHTML = 'Could not load this submission.' + actions;
+      }
     }
   });
 }
