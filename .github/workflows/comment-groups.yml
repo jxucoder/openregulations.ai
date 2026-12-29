@@ -1,0 +1,19 @@
+name: Build comment groups
+on: workflow_dispatch
+permissions:
+  contents: read
+concurrency:
+  group: mirrulations-supabase
+  cancel-in-progress: false
+jobs:
+  baseline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - env:
+          ARCHIVE_LARGE_UPLOADS: "1"
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+        run: uv run --frozen --with duckdb==2.0.1 --with zstandard python -u -m src.jobs.comment_groups
