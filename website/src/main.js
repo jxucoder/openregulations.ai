@@ -1,3 +1,4 @@
+import { avatar, byline } from './lib/thread.js';
 import '@fontsource-variable/public-sans';
 import './styles/portal.css';
 import {
@@ -261,6 +262,7 @@ async function showPassages(panel) {
 document.addEventListener(
   'toggle',
   (event) => {
+    if (event.target.matches?.('[data-comment]')) expandComment(event.target);
     if (event.target.matches?.('[data-preview]')) showPassages(event.target);
   },
   true,
@@ -307,17 +309,61 @@ function bindNotes(target, r) {
   };
 }
 
+function attachments(r) {
+  const files = (r.files || []).filter(
+    (f) =>
+      f.url.startsWith('https://downloads.regulations.gov/') ||
+      f.url.startsWith('https://mirrulations.s3.amazonaws.com/raw-data/'),
+  );
+  return files
+    .map((f) => {
+      const size = f.size
+        ? ' · ' +
+          (f.size >= 1048576
+            ? (f.size / 1048576).toFixed(1) + ' MB'
+            : Math.ceil(f.size / 1024) + ' KB')
+        : '';
+      return `<div class="file">${link(f.url, (f.title || 'Download file') + ' (' + (f.format || 'file').toUpperCase() + size + ')')}</div>`;
+    })
+    .join('');
+}
+async function expandComment(panel) {
+  if (!panel.open || panel.dataset.loaded) return;
+  panel.dataset.loaded = 'true';
+  const output = panel.querySelector('div');
+  output.textContent = 'Loading comment…';
+  try {
+    const r = await records({ type: 'comments', id: panel.dataset.comment });
+    if (!panel.isConnected) return;
+    const text = r.withdrawn ? 'Withdrawn' : readable(r.comment || '');
+    output.innerHTML = `<p class="prose-text">${highlight(text || 'No comment text available. Check the original files.', panel.dataset.term)}</p>${r.withdrawn ? '' : attachments(r)}`;
+  } catch {
+    delete panel.dataset.loaded;
+    output.textContent = 'Could not load this comment. Reopen to try again.';
+  }
+}
+
 function card(type, r, context = {}) {
   const comment = type === 'comments';
   const url = detail(type, r.id) + (comment && context.type ? '?' + query(context) : '');
   const posted = date(r.postedDate || r.lastModifiedDate || r.modifyDate);
-  return `<article class="record"><div class="line"><span class="type">${e(r.docketType || (type === 'comments' ? 'Public comment' : r.documentType) || singular(type))}</span>
+  if (comment) {
+    const author = byline(r);
+    return `<article class="record thread">${avatar(author)}<div>
+      <div class="byline"><h3><a href="${e(url)}">${highlight(author, context.q)}</a></h3><time>${posted}</time>${mark(type, r.id)}</div>
+      <div class="thread-info">${e(agency(r.agencyId))} · <a href="${e(url)}">${e(r.id)}</a></div>
+      ${r.attachmentMatch ? `<div class="attachment-match">${icon(Paperclip, 14)} Match in attachment</div>` : ''}
+      ${passages(r.id, context, true)}
+      <details class="thread-read" data-comment="${e(r.id)}" data-term="${e(context.scope === 'attachments' ? '' : context.q)}"><summary>Read comment</summary><div></div></details>
+      ${r.note ? `<p class="saved-note">${e(r.note)}</p>` : ''}
+      </div></article>`;
+  }
+  return `<article class="record"><div class="line"><span class="type">${e(r.docketType || r.documentType || singular(type))}</span>
     ${r.openForComment && type === 'documents' ? '<b class="open">Open for comment</b>' : ''}${mark(type, r.id)}</div>
     <h3><a href="${e(url)}">${highlight(readable(r.title || r.id), context.q)}</a></h3>
     ${r.agencyId ? `<div class="agency">${e(agency(r.agencyId))}</div>` : ''}
     <div class="meta">${r.attachmentMatch ? `<span class="attachment-match">${icon(Paperclip, 14)}Match in attachment</span>` : ''}<span>${e(r.id)}</span>${posted ? `<span>${type === 'dockets' ? 'Updated' : 'Posted'} ${posted}</span>` : ''}
     ${r.commentEndDate ? `<span>Comments due ${date(r.commentEndDate)}</span>` : ''}</div>
-    ${comment ? passages(r.id, context, true) : ''}
     ${r.note ? `<p class="saved-note">${e(r.note)}</p>` : ''}
     </article>`;
 }
@@ -458,25 +504,10 @@ async function record(type, id, context) {
     const body = description
       ? `<p class="prose-text">${highlight(readable(description), comment && context.scope !== 'attachments' ? context.q : '')}</p>`
       : '';
-    const files = (r.files || []).filter(
-      (f) =>
-        f.url.startsWith('https://downloads.regulations.gov/') ||
-        f.url.startsWith('https://mirrulations.s3.amazonaws.com/raw-data/'),
-    );
     const hasReference = /\battach(?:ed|ments?)?\b/i.test(r.comment || '');
-    const fileList = files
-      .map((f) => {
-        const size = f.size
-          ? ' · ' +
-            (f.size >= 1048576
-              ? (f.size / 1048576).toFixed(1) + ' MB'
-              : Math.ceil(f.size / 1024) + ' KB')
-          : '';
-        return `<div class="file">${link(f.url, (f.title || 'Download file') + ' (' + (f.format || 'file').toUpperCase() + size + ')')}</div>`;
-      })
-      .join('');
+    const fileList = attachments(r);
     target.innerHTML = `<div class="line"><span class="type">${e(r.docketType || (doc ? r.documentType : label) || label)}</span>${mark(type, id)}</div>
-      ${heading(r.title || r.id)}<div class="agency">${e(agency(r.agencyId))}</div>
+      ${comment ? `<div class="thread thread-author">${avatar(byline(r))}<div><div class="byline">${heading(byline(r))}<time>${date(r.postedDate)}</time></div><div class="thread-info">${e(agency(r.agencyId))}</div></div></div>` : ` ${heading(r.title || r.id)}<div class="agency">${e(agency(r.agencyId))}</div>`}
       ${docket && id === tribalRightsId ? analysis(search({ type: 'comments', docket: id })) : ''}
       <div class="columns detail"><section>
       ${!docket && r.docketId ? `<a class="parent" href="${detail('dockets', r.docketId)}">${icon(FolderOpen)} View docket ${e(r.docketId)}</a>` : ''}
@@ -484,10 +515,11 @@ async function record(type, id, context) {
       ${doc && r.openForComment ? `<div class="supportbox"><b>Open for comment${r.commentEndDate ? ' until ' + date(r.commentEndDate) : ''}</b><a class="btn" href="${OFFICIAL}/commenton/${encodeURIComponent(id)}" target="_blank" rel="noreferrer">Comment on Regulations.gov ${icon(ArrowUpRight)}</a></div>` : ''}
       ${comment ? passages(id, context) : ''}
       ${body}
-      ${files.length ? `<h2 class="section-title">${icon(Download)}${doc ? 'Files' : 'Attachments (' + files.length + ')'}</h2>${fileList}` : ''}
-      ${!files.length && !docket && (hasReference || r.attachmentsUnavailable || !description) ? `<p class="file">${link(original, hasReference || r.attachmentsUnavailable ? 'Check Regulations.gov for attachments' : 'Read the complete record on Regulations.gov')}</p>` : ''}
+      ${fileList ? `<h2 class="section-title">${icon(Download)}${doc ? 'Files' : 'Attachments'}</h2>${fileList}` : ''}
+      ${!fileList && !docket && (hasReference || r.attachmentsUnavailable || !description) ? `<p class="file">${link(original, hasReference || r.attachmentsUnavailable ? 'Check Regulations.gov for attachments' : 'Read the complete record on Regulations.gov')}</p>` : ''}
       ${doc && r.docketId ? `<a class="parent" href="${search({ type: 'comments', docket: r.docketId })}">${icon(MessageSquare)} Browse comments in this docket</a>` : ''}
       ${docket ? `<nav class="tabs"><a aria-current="page" href="${search({ type: 'documents', docket: id })}">Documents</a><a href="${search({ type: 'comments', docket: id })}">Comments ${icon(ArrowRight)}</a></nav><div id="related">${loading}</div>` : ''}
+      ${comment && r.docketId ? `<a class="thread-back" href="${search({ type: 'comments', docket: r.docketId })}">${icon(MessageSquare)} All comments in this docket</a>` : ''}
       ${comment && !r.withdrawn ? noteForm(id) : ''}
       </section><aside class="facts"><h2>${label} details</h2><dl>${info.map(([k, v]) => `<dt>${e(k)}</dt><dd>${e(v)}</dd>`).join('')}</dl>${link(original, 'View original record')}</aside></div>`;
     const brief = target.querySelector('.brief');

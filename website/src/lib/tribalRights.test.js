@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { analysis, docketId, filings } from './tribalRights.js';
+import { analysis, bindAnalysis, docketId, filings } from './tribalRights.js';
 
 const html = analysis('/search?type=comments&docket=' + docketId);
 const rows = html.split('class="brief-list">')[1].split('</article>');
@@ -31,4 +31,57 @@ test('distinguishes the two proposals and separates procedural requests from opp
   assert.equal(entry('0252')[1], 1);
   assert.deepEqual(entry('0261')[4], [1, 2]);
   assert.deepEqual(entry('0308')[4], [5]);
+});
+
+test('thread filters reset pagination and display each matching filing once', () => {
+  const options = ['-1', '0', '1', '2'].map((filter) => ({
+    dataset: { filter },
+    setAttribute(_, value) {
+      this.pressed = value === 'true';
+    },
+  }));
+  const items = filings.map(([, position]) => ({ dataset: { position: String(position) } }));
+  const more = {
+    setAttribute(_, value) {
+      this.expanded = value;
+    },
+    getAttribute() {
+      return this.expanded;
+    },
+  };
+  const controls = {
+    addEventListener(_, fn) {
+      this.click = fn;
+    },
+    querySelectorAll() {
+      return options;
+    },
+    querySelector() {
+      return options.find((option) => option.pressed);
+    },
+    scrollIntoView() {},
+  };
+  bindAnalysis({
+    querySelector(selector) {
+      return selector === '[data-more]' ? more : controls;
+    },
+    querySelectorAll() {
+      return items;
+    },
+  });
+  const visible = () => items.filter((item) => !item.hidden);
+  assert.equal(visible().length, 4);
+  for (const option of options) {
+    controls.click({ target: { closest: () => option } });
+    const { filter } = option.dataset;
+    const expected = items.filter((item) => filter === '-1' || item.dataset.position === filter);
+    assert.deepEqual(visible(), expected.slice(0, 4));
+    assert.equal(more.hidden, expected.length <= 4);
+    if (!more.hidden) {
+      more.onclick();
+      assert.deepEqual(visible(), expected);
+      more.onclick();
+      assert.deepEqual(visible(), expected.slice(0, 4));
+    }
+  }
 });

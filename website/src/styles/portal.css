@@ -1146,8 +1146,7 @@ mark {
   padding: 26px 0 16px;
   border-block: 1px solid var(--border);
 }
-.brief-era,
-.brief article span {
+.brief-era {
   font-size: 12px;
   font-weight: 650;
   text-transform: uppercase;
@@ -1166,52 +1165,159 @@ mark {
   line-height: 1.58;
   max-width: 90ch;
 }
-.brief-pair {
+.thread:not([hidden]) {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
-  margin: 22px 0 10px;
+  grid-template-columns: 38px minmax(0, 1fr);
+  gap: 13px;
+  position: relative;
+  overflow-wrap: anywhere;
 }
-.brief-pair article {
-  background: var(--wash);
+.monogram {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
   border-radius: 12px;
-  padding: 20px 24px;
-  display: flex;
-  flex-direction: column;
+  font-weight: 700;
+  font-size: 14px;
+  background: #deebff;
+  color: #234c91;
 }
-.brief article[data-position='0'] span {
-  color: #006853;
+.tint-1 {
+  background: #fce7d5;
+  color: #934213;
 }
-.brief article[data-position='1'] span {
-  color: #9a431d;
+.tint-2 {
+  background: #e8e1ff;
+  color: #5c3ea0;
 }
-.brief h3 {
-  font-size: 18px;
-  line-height: 1.35;
-  margin: 5px 0 8px;
-  letter-spacing: -0.015em;
+.tint-3 {
+  background: #d9f1ef;
+  color: #186460;
 }
+.tint-4 {
+  background: #f8e0ec;
+  color: #903d65;
+}
+.tint-5 {
+  background: #e6edce;
+  color: #47651b;
+}
+.byline,
+.thread-end,
 .brief-links,
 .brief-controls {
   display: flex;
+  align-items: center;
+  gap: 6px 12px;
   flex-wrap: wrap;
-  gap: 8px 18px;
+}
+.byline h3,
+.byline h1 {
+  font-size: 16px;
+  letter-spacing: -0.01em;
+  margin: 0;
+  font-weight: 650;
+  line-height: 1.4;
+  max-width: 100%;
+}
+.byline h1 {
+  font-size: 22px;
+}
+.byline a {
+  color: var(--navy);
+}
+.byline time,
+.thread-info {
+  font-size: 13px;
+  color: #586574;
+}
+.thread-info {
+  margin: 3px 0;
+}
+.thread-author {
+  margin: 12px 0;
+}
+.thread-back {
+  display: inline-block;
+  margin-top: 18px;
+}
+.thread-author + .detail {
+  margin-top: 18px;
+}
+.thread-read summary,
+.brief summary,
+.thread-end button {
+  cursor: pointer;
+  color: var(--link);
+  font-size: 14px;
+  font-weight: 550;
+  padding: 8px 0;
+}
+.thread-read[open] > div {
+  border-left: 2px solid var(--border);
+  padding-left: 16px;
+}
+.thread-read .prose-text {
+  margin: 3px 0 10px;
+}
+.thread .mark {
+  position: absolute;
+  right: 0;
+  top: 10px;
+}
+.record.thread .byline {
+  padding-right: 42px;
+}
+.brief-list .thread {
+  padding: 18px 0;
+  border-top: 1px solid var(--border);
+}
+.brief-list .thread::after {
+  content: '';
+  position: absolute;
+  left: 18px;
+  top: 63px;
+  bottom: 14px;
+  width: 2px;
+  background: #e8edf2;
+}
+.stance {
+  border-radius: 6px;
+  padding: 2px 7px;
+  font-size: 12px;
+  font-weight: 600;
+  background: #edf0f5;
+  color: #42546e;
+}
+[data-position='0'] .stance {
+  background: #e0f5eb;
+  color: #006449;
+}
+[data-position='1'] .stance {
+  background: #fff0e6;
+  color: #933d13;
+}
+.brief-list p {
+  margin: 6px 0 8px;
+  color: #242c38;
+  font-size: 16px;
+  max-width: 78ch;
+}
+.brief-links,
+.brief-controls,
+.thread-end {
   font-size: 14px;
   font-weight: 550;
 }
-.brief-links {
-  margin-top: auto;
-  padding-top: 12px;
-}
-.brief summary {
-  cursor: pointer;
-  color: var(--link);
-  font-weight: 550;
-  padding: 10px 0;
+.brief-links a {
+  font-size: 13px;
+  color: #355e88;
+  padding: 4px 0;
 }
 .brief-controls {
   gap: 6px;
-  margin: 18px 0;
+  margin: 12px 0 18px;
 }
 .brief-controls button {
   background: var(--wash);
@@ -1222,35 +1328,31 @@ mark {
   background: var(--navy);
   color: white;
 }
-.brief-list article {
+.thread-end {
+  justify-content: space-between;
   border-top: 1px solid var(--border);
-  padding: 18px 0;
+  padding-top: 10px;
 }
-@media (min-width: 800px) {
-  .brief-list article:not([hidden]) {
-    display: grid;
-    grid-template-columns: 1fr 2fr;
-    column-gap: 36px;
-  }
-  .brief-list h3 {
-    grid-column: 1;
-    grid-row: 2 / 4;
-    font-size: 16px;
-  }
-  .brief-list p {
-    grid-column: 2;
-    grid-row: 1 / 3;
-  }
-  .brief-list .brief-links {
-    grid-column: 2;
-  }
-}
-@media (max-width: 680px) {
-  .brief-pair {
-    grid-template-columns: 1fr;
+@media (max-width: 600px) {
+  .thread:not([hidden]) {
     gap: 10px;
+    grid-template-columns: 32px minmax(0, 1fr);
   }
-  .brief-pair article {
-    padding: 16px;
+  .monogram {
+    width: 32px;
+    height: 32px;
+    font-size: 12px;
+    border-radius: 10px;
+  }
+  .brief-list .thread::after {
+    left: 15px;
+    top: 57px;
+  }
+  .byline {
+    gap: 4px 8px;
+  }
+  .brief-controls button {
+    padding: 8px 10px;
+    font-size: 13px;
   }
 }
