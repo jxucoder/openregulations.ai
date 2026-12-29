@@ -25,8 +25,10 @@ try {
   await page.locator('[data-section=trending] .sidebar-more').click();
   await page.locator('a[title="Test docket 19"]').scrollIntoViewIfNeeded();
   assert.equal((await profile.boundingBox()).y, top);
-  await profile.click();
-  await page.locator('[data-settings]').click();
+  const gear = page.locator('.profile-settings');
+  assert.equal(await gear.isVisible(), true);
+  await gear.click();
+  assert(await page.locator('#profile-options').isHidden());
   await page.locator('.reading-settings [name=sort]').selectOption('old');
   await page.locator('.reading-settings [name=view]').selectOption('individual');
   await page.locator('[data-reset]').click();

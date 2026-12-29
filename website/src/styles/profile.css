@@ -10,7 +10,13 @@
   display: flex; align-items: center; gap: 10px; width: 100%; text-align: left;
   padding: 9px 12px; border-radius: 7px; color: inherit; font-size: 14px;
 }
-.profile-toggle { font-weight: 600; }
+.profile-actions { display: flex; align-items: center; gap: 4px; }
+.profile-toggle { flex: 1; min-width: 0; font-weight: 600; }
+.profile-settings {
+  display: grid; place-items: center; width: 40px; height: 40px;
+  border-radius: 7px; color: #c0d2eb;
+}
+.profile-settings:hover, .profile-settings:focus-visible { background: #ffffff12; color: white; }
 .profile-toggle:hover, .profile-toggle[aria-expanded=true] { background: #ffffff12; }
 .profile-toggle span { flex: 1; }
 .profile-toggle small { display: block; font-size: 12px; font-weight: 400; color: #c0d2eb; }

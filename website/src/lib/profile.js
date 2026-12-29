@@ -15,9 +15,12 @@ export function defaults() {
 
 export function profile() {
   return `<div class="profile"><span class="sync-notice" role="status"></span>
+    <div class="profile-actions">
     <button class="profile-toggle" aria-expanded="false" aria-controls="profile-options">
       ${icon(CircleUserRound, 28)}<span>Profile<small>${signedIn() ? 'Signed in' : 'Local profile'}</small></span>${icon(ChevronUp)}
     </button>
+    <button class="profile-settings" aria-label="Settings" title="Settings" aria-haspopup="dialog">${icon(Settings, 19)}</button>
+    </div>
     <div id="profile-options" hidden>
       ${accountButton()}
       <button data-settings>${icon(Settings)} Settings</button>
@@ -51,7 +54,7 @@ export function bindProfile(root, signal, apply) {
     if (!menu.hidden) return close();
     menu.hidden = false;
     toggle.setAttribute('aria-expanded', 'true');
-    menu.querySelector('button').focus();
+    menu.querySelector('button:not([hidden])').focus();
   };
   document.addEventListener('click', event => {
     if (!toggle.contains(event.target)) close();
@@ -63,13 +66,15 @@ export function bindProfile(root, signal, apply) {
       toggle.focus();
     }
   };
-  menu.querySelector('[data-settings]').onclick = () => {
+  function openSettings(event) {
     const current = defaults();
     for (const name of ['sort', 'view']) form.elements[name].value = current[name];
     status.textContent = '';
-    toggle.focus();
+    if (menu.contains(event.currentTarget)) toggle.focus();
     dialog.showModal();
-  };
+  }
+  menu.querySelector('[data-settings]').onclick = openSettings;
+  root.querySelector('.profile-settings').onclick = openSettings;
   form.querySelector('[aria-label]').onclick = () => dialog.close();
   form.querySelector('[data-reset]').onclick = () => {
     root.dispatchEvent(new Event('reset-columns'));
