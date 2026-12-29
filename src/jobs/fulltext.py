@@ -120,8 +120,14 @@ def split(bucket, stamp, source):
         else:
             rows = attachment_rows(db, bucket, root, mapping, stamp, int(source))
         tokenize(root / "split", rows)
-        with ThreadPoolExecutor(4) as pool:
-            files = list(pool.map(lambda i: save(bucket, root / "split" / str(i)), range(PARTS)))
+        def checkpoint(i):
+            hashes = save(bucket, root / "split" / str(i))
+            put(bucket, f"{prefix}/{i}.json", encode(hashes))
+            print("Saved partition", i, len(hashes))
+            return hashes
+
+        with ThreadPoolExecutor(3) as pool:
+            files = list(pool.map(checkpoint, range(PARTS)))
         put(bucket, prefix + ".json", encode(files))
         print("Saved", len(files), "partitions")
 

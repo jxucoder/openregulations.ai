@@ -23,6 +23,7 @@ jobs:
       - uses: astral-sh/setup-uv@v6
       - run: g++ -O3 -std=c++17 src/jobs/fts/tokenize.cpp -lzstd -o /tmp/tokenize
       - env:
+          ARCHIVE_LARGE_UPLOADS: "1"
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
           SOURCE: ${{ matrix.source }}

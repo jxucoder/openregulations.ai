@@ -1,5 +1,7 @@
 """Seed Supabase with a checked Mirrulations snapshot and archive immutable Parquet files."""
 import hashlib
+import os
+import random
 import json
 import re
 import time
@@ -40,6 +42,26 @@ def retry(action):
 
 
 def put(bucket, key, payload):
+    # Large uploads can hit a closed pooled connection or a short client write
+    # timeout. Open a fresh connection on each retry for private archive parts.
+    if len(payload) >= 1024*1024 and os.getenv("ARCHIVE_LARGE_UPLOADS") == "1":
+        token = os.environ["SUPABASE_SECRET_KEY"]
+        endpoint = os.environ["SUPABASE_URL"].rstrip("/") + "/storage/v1/object/" + ARCHIVE + "/"
+        headers = {"apikey": token, "Authorization": "Bearer " + token,
+                   "Content-Type": "application/octet-stream", "x-upsert": "true",
+                   "Cache-Control": "max-age=0", "Connection": "close"}
+        for attempt in range(10):
+            try:
+                with requests.post(endpoint + key, headers=headers, data=payload,
+                                   timeout=(60, 180), allow_redirects=False) as response:
+                    if response.status_code in (200, 201):
+                        return
+                    raise RuntimeError(f"Storage upload returned {response.status_code}")
+            except (requests.RequestException, RuntimeError) as error:
+                print("Upload retry", attempt+1, type(error).__name__, flush=True)
+                if attempt == 9:
+                    raise
+                time.sleep(min(60, 2**attempt) + random.random())
     retry(lambda: bucket.upload(key, payload, {"content-type": "application/octet-stream",
                                               "upsert": "true", "cache-control": "0"}))
 
