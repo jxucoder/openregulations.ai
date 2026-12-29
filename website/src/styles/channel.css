@@ -508,3 +508,106 @@
     font-size: 16px;
   }
 }
+
+.view-toggle {
+  display: inline-block;
+  font-size: 13px;
+  margin-left: 6px;
+}
+.copy-strip,
+.faces,
+.copy-link,
+.copy-pages {
+  display: flex;
+  align-items: center;
+}
+.copies {
+  cursor: auto;
+  margin-top: 9px;
+}
+.copy-strip {
+  gap: 9px;
+  flex-wrap: wrap;
+}
+.faces:empty {
+  display: none;
+}
+.faces a {
+  border-radius: 50%;
+  position: relative;
+  box-shadow: 0 0 0 2px white;
+}
+.faces a + a {
+  margin-left: -6px;
+}
+.faces a:is(:hover, :focus-visible) {
+  z-index: 1;
+  transform: translateY(-2px);
+  text-decoration: none;
+}
+.copies .monogram {
+  width: 27px;
+  height: 27px;
+  border-radius: 50%;
+  font-size: 11px;
+}
+.copies button {
+  font-size: 13px;
+  color: var(--link);
+  font-weight: 600;
+  padding: 5px 0;
+  text-align: left;
+}
+.copies button:hover {
+  text-decoration: underline;
+}
+.copy-strip button:after {
+  content: '⌄';
+  margin-left: 6px;
+}
+.copy-strip button[aria-expanded='true']:after {
+  content: '⌃';
+}
+.copy-panel {
+  max-height: 330px;
+  overflow: auto;
+  background: white;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  margin-top: 8px;
+  padding: 12px;
+  font-size: 13px;
+  color: #525663;
+}
+.copy-panel p {
+  margin-bottom: 8px;
+}
+.copy-link {
+  gap: 9px;
+  padding: 6px 0;
+  border-top: 1px solid #edeaf0;
+}
+.copy-link time {
+  margin-left: auto;
+  color: #626775;
+  white-space: nowrap;
+  font-size: 12px;
+}
+.copy-pages {
+  gap: 14px;
+  justify-content: center;
+  position: sticky;
+  bottom: 0;
+  background: white;
+}
+@media (max-width: 600px) {
+  .copy-link {
+    flex-wrap: wrap;
+  }
+  .conversation .result-head {
+    flex-wrap: wrap;
+  }
+  .view-toggle {
+    margin-left: 0;
+  }
+}

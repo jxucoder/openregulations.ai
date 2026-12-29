@@ -1,3 +1,4 @@
+import { copyStrip, bindCopies } from './lib/copies.js';
 import { bindMessages } from './lib/channel.js';
 import { avatar, byline } from './lib/thread.js';
 import '@fontsource-variable/public-sans';
@@ -486,7 +487,10 @@ function messages(rows, p) {
   let previous;
   return rows
     .map((r) => {
-      const posted = date(r.postedDate) || 'Date unavailable';
+      const posted =
+        r.latestDay && p.sort !== 'old'
+          ? date(r.latestDay + 'T12:00:00Z')
+          : date(r.postedDate) || 'Date unavailable';
       const divider =
         previous === posted ? '' : `<div class="day-divider"><time>${posted}</time></div>`;
       previous = posted;
@@ -496,10 +500,12 @@ function messages(rows, p) {
       ${avatar(name)}<div>
       <div class="byline"><h3><a href="${e(url)}">${highlight(name, p.q)}</a></h3>
       <a class="message-id" href="${e(url)}">${e(p.docket ? '#' + r.id.split('-').pop() : r.id)}</a>
+      ${r.copyCount ? `<time title="Earliest posting day. Ties use the lowest comment ID.">First posted ${e(date(r.postedDate))}</time>` : ''}
       ${mark('comments', r.id)}</div>
       <button type="button" class="open-message" aria-label="Read submission ${e(r.id)}"><span class="message-text">Loading comment…</span></button>
       <button type="button" class="message-files" hidden>${icon(Paperclip, 17)}<span></span><small></small></button>
       ${r.attachmentMatch ? '<small class="attachment-match">Match in attachment</small>' : ''}
+      ${copyStrip(r)}
       ${passages(r.id, p, true)}
       </div></article>`;
     })
@@ -514,8 +520,16 @@ function list(data, p) {
   );
   const pager = (n, label) =>
     `<a href="${search({ ...p, page: n })}" ${n === page ? 'aria-current="page"' : ''}>${label}</a>`;
-  return `<div class="result-head"><h2>${num(data.total)} ${data.total === 1 ? 'result' : 'results'}</h2><label>Sort by
-    <select id="sort">${options([['new', 'Newest first'], ['old', 'Oldest first'], ...(p.type === 'documents' ? [['due', 'Comments due']] : [])], p.sort)}</select></label></div>
+  const grouped = data.submissions > data.total;
+  const count = grouped
+    ? `${num(data.submissions)} submissions · ${num(data.total)} messages`
+    : `${num(data.total)} ${data.total === 1 ? 'result' : 'results'}`;
+  const switchView =
+    grouped || p.view === 'individual'
+      ? `<a class="view-toggle" href="${search({ ...p, view: grouped ? 'individual' : null, page: 1 })}">${grouped ? 'Show individually' : 'Group matching text'}</a>`
+      : '';
+  return `<div class="result-head"><h2>${count} ${switchView}</h2><label>Sort by
+    <select id="sort">${options([['new', grouped ? 'Latest activity' : 'Newest first'], ['old', 'Oldest first'], ...(p.type === 'documents' ? [['due', 'Comments due']] : [])], p.sort)}</select></label></div>
     ${p.type === 'comments' ? messages(data.rows, p) : data.rows.map((r) => card(p.type, r, p)).join('')}
     ${data.pages > 1 ? `<nav class="pages" aria-label="Result pages">${page > 1 ? pager(page - 1, icon(ChevronLeft)) : ''}${pages.map((n) => pager(n, n)).join('')}${page < data.pages ? pager(page + 1, icon(ChevronRight)) : ''}</nav>` : ''}
     ${data.total > 500 ? '<p class="muted">Showing up to 500 results. Narrow your search to see more specific matches.</p>' : ''}`;
@@ -550,9 +564,18 @@ async function results(p) {
     ${chips ? `<div class="chips">${chips}</div>` : ''}<div class="columns search-results">${filters(p)}<div id="list" aria-live="polite">${loading}</div></div></div>`);
   const target = document.querySelector('#list');
   try {
-    const data = await records(p);
+    const group =
+      p.type === 'comments' &&
+      p.docket &&
+      p.view !== 'individual' &&
+      !p.q &&
+      !p.after &&
+      !p.before &&
+      !p.agency;
+    const data = await (group ? records({ ...p, group: 1 }).catch(() => records(p)) : records(p));
     if (!target.isConnected) return;
     target.innerHTML = list(data, p);
+    if (data.submissions > data.total) bindCopies(target, records, p.docket, date);
     if (p.type === 'comments')
       bindMessages(target.closest('.workspace'), p, {
         rows: data.rows,
@@ -673,6 +696,7 @@ function simple(path) {
       <p>${link(OFFICIAL + '/commenting-guidance', 'Official commenting guidance')} · ${link(OFFICIAL + '/support', 'Regulations.gov help desk')}</p>`;
   } else if (path === '/about') {
     view = `${heading('About OpenRegulations.ai')}<p>This independent site helps you find federal rulemaking documents, dockets, and public comments. OpenRegulations.ai is unaffiliated with the U.S. government.</p>
+      <h2>Matching submissions</h2><p>When browsing a docket of up to 50,000 records, we group matching comment bodies of at least 100 characters, ignoring whitespace differences. The earliest posted record leads each group. Ties on the same day use the lowest comment ID. The avatars link to examples of other submissions with the same text. Counts include repeat filings and do not measure unique people or votes. Attachments can differ. Open the count to find each original, or choose Show individually. Searches and filtered views show individual records.</p>
       <h2>Where records come from</h2><p>Search and record details use our own archive of public data from ${link('https://registry.opendata.aws/mirrulations/', 'Mirrulations')} and Spicy Regs. Search by record ID or words in a title. Comment searches include organization names, comment text, and available attachment text. Each search word must occur somewhere in the same submission. Comment pages link to files listed in the Mirrulations inventory. To preview a match, our server reads a limited portion of the public text for up to ten PDFs. It sends file identifiers to Mirrulations and keeps your query on OpenRegulations. Scanned pages and files without extracted text may be missing from search results. We check for changes twice a day. New dockets can take longer to appear in the mirror.</p>
       <p>Featured proposals are recent proposed rules with open comment periods. Dates are displayed in U.S. Eastern time. Check the original agency notice for current deadlines.</p>
       <p>${link('https://github.com/jxucoder/openregulations.ai', 'Source code')}</p>`;
@@ -716,6 +740,7 @@ function render() {
     'dueFrom',
     'dueTo',
     'sort',
+    'view',
   ];
   const p = Object.fromEntries(
     [...new URLSearchParams(location.search)].filter(([key]) => allowed.includes(key)),

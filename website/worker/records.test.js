@@ -275,3 +275,37 @@ test('excerpts escape markup and notes export protects spreadsheet cells', () =>
   assert.ok(csv.includes(`"'=1+1,""test"""`));
   assert.ok(csv.includes('https://www.regulations.gov/comment/ABC'));
 });
+
+test('groups full text across search pages and refreshed rows, keeping the earliest surviving post', async () => {
+  const { base, files, read } = fixture();
+  function bodies(meta, values) {
+    const prefix = meta.prefix + '/groups';
+    meta.groups = { prefix, ids: [['EPA-1', [0, 0, 1]]] };
+    files.set(prefix.slice(7) + '/0', Buffer.from(JSON.stringify({ 'EPA-1': [1, 0, 1] })));
+    files.set(prefix.slice(7) + '/1', Buffer.from(JSON.stringify(values)));
+  }
+  bodies(base, [
+    ['same', ...Array.from({ length: 29 }, (_, i) => i)],
+    ['different', 29],
+  ]);
+  bodies(base.extra, [['same', 0, 1]]);
+  const run = (extra = '') =>
+    searchMirror(read, parse('type=comments&docket=EPA-1&group=1' + extra));
+  const result = await run();
+  assert.equal(result.submissions, 33);
+  assert.equal(result.total, 4);
+  assert.equal(result.pages, 1);
+  assert.equal(result.rows[0].id, 'EPA-32');
+  assert.equal(result.rows[0].latestDay, '2026-01-04');
+  assert.equal(result.rows[0].copyCount, 29);
+  assert.equal(result.rows[0].alsoSubmitted.length, 6);
+  assert.equal((await run('&sort=old')).rows[0].id, 'EPA-32');
+  const copies = await run('&copies=EPA-32');
+  const tail = await run('&copies=EPA-32&offset=20');
+  const all = [...copies.rows, ...tail.rows];
+  assert.equal(all.length, 29);
+  assert.equal(new Set(all.map((r) => r.id)).size, 29);
+  assert.equal(all.at(-1).title, 'Updated air');
+  assert.equal((await run('&q=air')).submissions, undefined);
+  assert.equal((await run('&copies=EPA-29')).total, 0);
+});

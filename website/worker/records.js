@@ -1,3 +1,4 @@
+import { enableGroups, groupHits } from './groups.js';
 import { preview } from './passages.js';
 import { textFilters } from './fulltext.js';
 const idPattern = /^[\w][\w.-]{1,99}$/;
@@ -26,6 +27,11 @@ export function buildQuery(params) {
     if (q[k] && !/^\d{4}-\d{2}-\d{2}$/.test(q[k])) return;
   q.q = (q.q || '').trim().slice(0, 200);
   q.words = [...new Set(q.q.toLowerCase().match(/[\p{L}\p{N}]+/gu) || [])];
+  if (
+    q.copies &&
+    (!idPattern.test(q.copies) || q.group !== '1' || !/^\d{1,5}$/.test(q.offset || '0'))
+  )
+    return;
   if (q.preview && (q.preview !== '1' || q.type !== 'comments' || !q.id || !q.words.length)) return;
   if (q.words.length > 12 || q.on) return;
   return q;
@@ -174,7 +180,7 @@ async function matches(c, q, removed, full, exact) {
   }
   const dueSort = q.type === 'documents' && q.sort === 'due';
   const hits = [];
-  const limit = q.page * 25;
+  const limit = q.grouping === true ? meta.count : q.page * 25;
   let total = 0;
 
   // The calendar is stored in increasing deadline order, independent of posting
@@ -277,6 +283,9 @@ export async function searchMirror(read, q) {
   }
   const full = q.type === 'comments' && meta.full && q.q ? textFilters(read, meta, q.scope) : null;
   if (extra) extra.isExtra = true;
+  const collections = extra ? [base, extra] : [base];
+  q = { ...q, grouping: await enableGroups(q, collections) };
+  if (q.copies && !q.grouping) return { rows: [], total: 0 };
   const groups = await Promise.all([
     matches(base, q, removed, full, exact),
     ...(extra ? [matches(extra, q, new Set(), full, extraExact)] : []),
@@ -286,6 +295,17 @@ export async function searchMirror(read, q) {
   const hits = groups
     .flatMap((g) => g.hits)
     .sort((a, b) => (a.date === b.date ? 0 : (a.date < b.date ? -1 : 1) * (asc ? 1 : -1)));
+  if (q.grouping)
+    return groupHits(
+      hits,
+      collections,
+      async (index, key) => {
+        const groups = collection(read, index);
+        const ptr = await groups.id(key);
+        return ptr ? groups.block(ptr) : [];
+      },
+      q,
+    );
   const rows = await Promise.all(
     hits.slice((q.page - 1) * 25, q.page * 25).map(async ({ c, n }) => {
       const row = await c.row(n);
@@ -338,7 +358,9 @@ export async function records(request, env, ctx) {
       }
     }
     const result = response(q.preview ? await preview(data, q) : data);
-    ctx.waitUntil(caches.default.put(key, result.clone()));
+    // Do not cache an ungrouped fallback while the copy index is being built.
+    if (q.group !== '1' || data.submissions !== undefined || q.copies)
+      ctx.waitUntil(caches.default.put(key, result.clone()));
     return result;
   } catch (error) {
     console.error('Mirror read failed', error.message);

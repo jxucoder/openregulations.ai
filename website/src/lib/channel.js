@@ -88,7 +88,7 @@ export function bindMessages(root, params, tools) {
     const row = event.target.closest('[data-message]');
     if (
       !row ||
-      event.target.closest('a,details,[data-save],.full-message') ||
+      event.target.closest('a,details,[data-save],.full-message,.copies') ||
       window.getSelection()?.toString()
     )
       return;
@@ -128,7 +128,7 @@ export function pageAnalysis(rows, date) {
     if (!groups.has(day)) groups.set(day, []);
     groups.get(day).push(r);
   }
-  return `<h2>Posting activity</h2><p>${rows.length} messages on this page. Positions have not been reviewed for this view.</p>
+  return `<h2>Posting activity</h2><p>${rows.length} messages on this page, grouped by first posting date. Positions have not been reviewed for this view.</p>
   ${[...groups]
     .map(
       ([
