@@ -1,0 +1,51 @@
+.channels > .removal-link {
+  display: block;
+  padding: 8px 10px;
+  color: inherit;
+  font-size: 13px;
+}
+.facts .removal-link {
+  display: block;
+  margin-top: 14px;
+}
+.removal {
+  max-width: 640px;
+  overflow-wrap: anywhere;
+}
+#removal {
+  background: var(--wash);
+  padding: clamp(16px, 4vw, 26px);
+  border-radius: 16px;
+  margin: 24px 0;
+}
+#removal label {
+  display: block;
+  font-weight: 600;
+}
+#removal :is(input, select, textarea) {
+  width: 100%;
+  padding: 11px;
+  margin-top: 7px;
+  background: white;
+  border: 1px solid #afb9c6;
+  border-radius: 8px;
+  font: inherit;
+  color: inherit;
+}
+#removal small {
+  display: block;
+  margin: 6px 0 20px;
+  color: #465268;
+}
+.removal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 20px;
+  align-items: center;
+}
+#removal [data-copy] {
+  color: var(--link);
+}
+#removal [role=status]:not(:empty) {
+  margin-top: 12px;
+}

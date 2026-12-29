@@ -1,3 +1,4 @@
+import { byline, publicText } from '../src/lib/publicNames.js';
 import { enableGroups, groupHits } from './groups.js';
 import { preview } from './passages.js';
 import { textFilters } from './fulltext.js';
@@ -398,11 +399,21 @@ async function commentFiles(read, record) {
   return files;
 }
 
+export function publicComment(row) {
+  if (!row || row.withdrawn) return row;
+  for (const field of ['comment', 'addition', 'sharedText']) {
+    if (row[field]) row[field] = publicText(row, row[field]);
+  }
+  for (const key of ['alsoSubmitted', 'templateSubmitted']) row[key]?.forEach(publicComment);
+  row.title = byline(row);
+  return row;
+}
+
 export async function records(request, env, ctx) {
   const url = new URL(request.url);
   const q = buildQuery(url.searchParams);
   if (!q) return response({ error: 'Invalid filters' }, 400);
-  const key = new Request(url.origin + '/mirror-v3' + url.search);
+  const key = new Request(url.origin + '/mirror-v4' + url.search);
   const cached = await caches.default.match(key);
   if (cached) return cached;
   try {
@@ -415,7 +426,7 @@ export async function records(request, env, ctx) {
         data.files = await commentFiles(read, data);
       } catch {
         // A file index outage must not hide the comment itself.
-        if (!q.preview) return response({ ...data, attachmentsUnavailable: true });
+        if (!q.preview) return response(publicComment({ ...data, attachmentsUnavailable: true }));
       }
     }
     if (q.type === 'comments' && !q.id && !q.copies && q.feed === '1') {
@@ -429,6 +440,10 @@ export async function records(request, env, ctx) {
           }
         }),
       );
+    }
+    if (q.type === 'comments' && !q.preview) {
+      if (q.id) publicComment(data);
+      else data.rows.forEach(publicComment);
     }
     const result = response(q.preview ? await preview(data, q) : data);
     // Do not cache an ungrouped fallback while the copy index is being built.

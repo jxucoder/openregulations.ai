@@ -1,3 +1,4 @@
+import { issueReview } from './epaIssues.js';
 import { avatar } from './thread.js';
 import { esc } from './format.js';
 
@@ -199,6 +200,8 @@ export function analysis(commentsUrl) {
     <div class="brief-era">Comment summaries · December 2022 – March 2023</div>
     <h2 id="brief-title">Who backed EPA’s plan to protect tribal reserved rights?</h2>
     <p>The ${doc('0001', '2022 proposal')} would require state water quality standards to protect tribal reserved rights. These positions concern that plan alone. The ${doc('0368', '2026 proposal')} would rescind the ${doc('0313', '2024 rule')}.</p>
+    ${issueReview(archive, docketId)}
+    <h3>Selected comments</h3>
     <details><summary>How we selected and summarized these comments</summary>
     <p>We chose ${filings.length} of 163 archived comments to illustrate different arguments. Counts describe this selection only. Each summary reflects an explicit request in the text or attached letter. Support can include proposed changes. We count requests for more time separately.</p></details>
     <div class="brief-controls" role="group" aria-label="Filter selected comments">${['Selected', ...labels].map((s, i) => `<button type="button" data-filter="${i - 1}" aria-pressed="${!i}">${s} · ${i ? filings.filter((f) => f[1] === i - 1).length : filings.length}</button>`).join('')}</div>

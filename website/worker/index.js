@@ -1,3 +1,4 @@
+import { byline, publicText } from '../src/lib/publicNames.js';
 import { records } from './records.js';
 /**
  * Cloudflare Worker - RAG Chat API
@@ -44,6 +45,10 @@ export default {
 
     try {
       if (path === '/records' && request.method === 'GET') return records(request, env, ctx);
+      // Only expose the mirror and its status during the development launch.
+      // Legacy model calls and unreviewed HTML predate the privacy controls.
+      if (env.MIRROR_ONLY === 'true' && path !== '/status')
+        return jsonResponse({ error: 'Unavailable in development mode' }, 503);
       // Routes
       if (path === '/status') {
         return handleStatus(request, env);
@@ -277,7 +282,7 @@ async function handleSearch(request, env) {
     filter_docket_id: docket_id || null,
   });
 
-  return jsonResponse({ results });
+  return jsonResponse({ results: results.map(c => ({ ...c, author: byline(c), comment_text: publicText(c, c.comment_text), text: publicText(c, c.text) })) });
 }
 
 async function handleChat(request, env) {
@@ -382,8 +387,8 @@ async function handleChat(request, env) {
     response: answer || 'No response',
     sources: relevantComments.slice(0, 3).map(c => ({
       id: c.comment_id,
-      text: (c.comment_text || c.text || '').slice(0, 200) + '...',
-      author: c.author,
+      text: publicText(c, c.comment_text || c.text || '').slice(0, 200) + '...',
+      author: byline(c),
       similarity: c.similarity,
     })),
   });
@@ -414,8 +419,8 @@ function buildContext(comments, analysis) {
   if (comments?.length) {
     context += `## Relevant Comments\n`;
     comments.forEach((c, i) => {
-      const text = c.comment_text || c.text || '';
-      context += `[${i + 1}] ${c.author || 'Anonymous'}: "${text.slice(0, 300)}..."\n\n`;
+      const text = publicText(c, c.comment_text || c.text || '');
+      context += `[${i + 1}] ${byline(c)}: "${text.slice(0, 300)}..."\n\n`;
     });
   }
 

@@ -85,3 +85,15 @@ test('thread filters reset pagination and display each matching filing once', ()
     }
   }
 });
+
+test('historical issue comparisons link original attachments and federal response pages', () => {
+  const panel = html.split('class="issue-review"')[1].split('</section>')[0];
+  for (const path of ['0303_attachment_1.pdf#page=1', '0184_attachment_1.docx',
+    '0243_attachment_1.pdf#page=2', '0174_attachment_1.pdf#page=2',
+    '0261_attachment_1.pdf#page=2', '0277_attachment_1.pdf#page=1'])
+    assert.ok(panel.includes(docketId + '-' + path));
+  for (const page of [3, 12, 13, 23, 24])
+    assert.ok(panel.includes('2024-09427.pdf#page=' + page));
+  assert.equal(panel.match(/class="agency-answer"/g).length, 4);
+  assert.ok(panel.includes('Neither sample measures public opinion'));
+});

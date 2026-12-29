@@ -1,3 +1,4 @@
+import { publicText } from './publicNames.js';
 /**
  * Report rendering.
  *
@@ -25,7 +26,7 @@ const ALLOWED_TAGS = [
  * @param {{demoteH1?: boolean}} [options]
  * @returns {{html: string, toc: Array<{id: string, text: string}>}}
  */
-export function renderReport(source, { demoteH1 = true } = {}) {
+export function renderReport(source, { demoteH1 = true, authors = [] } = {}) {
   let text = String(source || '').replace(/\r\n/g, '\n');
   // Reports sometimes open with a top-level heading; the page already has an h1.
   if (demoteH1) text = text.replace(/^# (.+)$/gm, '## $1').replace(/<(\/?)h1\b/gi, '<$1h2');
@@ -35,6 +36,14 @@ export function renderReport(source, { demoteH1 = true } = {}) {
 
   const tpl = document.createElement('template');
   tpl.innerHTML = clean;
+  if (Array.isArray(authors) && authors.length) {
+    const nodes = document.createTreeWalker(tpl.content, NodeFilter.SHOW_TEXT);
+    while (nodes.nextNode()) {
+      for (const author of authors) {
+        if (author?.author) nodes.currentNode.data = publicText(author, nodes.currentNode.data);
+      }
+    }
+  }
 
   const toc = [];
   const used = new Set();

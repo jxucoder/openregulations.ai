@@ -157,7 +157,7 @@ nav {
   font-size: 0.9rem;
   font-weight: 510;
 }
-.nav nav a:last-child {
+.nav nav a:last-of-type {
   border-left: 1px solid #d8dce3;
   padding-left: 27px;
 }
@@ -794,7 +794,7 @@ input:not(.searchbox input) {
     font-size: 0.82rem;
     gap: 15px;
   }
-  .nav nav a:last-child {
+  .nav nav a:last-of-type {
     border: 0;
     padding: 0;
   }
@@ -962,7 +962,7 @@ input:not(.searchbox input) {
   .shortcuts a {
     font-size: 0.81rem;
   }
-  .nav nav a:last-child {
+  .nav nav a:last-of-type {
     font-size: 0;
     gap: 0;
   }
@@ -1031,7 +1031,7 @@ input:not(.searchbox input) {
     width: 38px;
     margin-right: -6px;
   }
-  .nav nav a:last-child {
+  .nav nav a:last-of-type {
     min-height: 40px;
     justify-content: center;
   }
@@ -1172,36 +1172,22 @@ mark {
   position: relative;
   overflow-wrap: anywhere;
 }
-.monogram {
+.avatar {
   display: grid;
   place-items: center;
+  background: #deebff;
+  color: #234c91;
+  font-weight: 650;
   width: 38px;
   height: 38px;
   border-radius: 12px;
-  font-weight: 700;
-  font-size: 14px;
-  background: #deebff;
-  color: #234c91;
+  overflow: hidden;
+  flex: none;
 }
-.tint-1 {
-  background: #fce7d5;
-  color: #934213;
-}
-.tint-2 {
-  background: #e8e1ff;
-  color: #5c3ea0;
-}
-.tint-3 {
-  background: #d9f1ef;
-  color: #186460;
-}
-.tint-4 {
-  background: #f8e0ec;
-  color: #903d65;
-}
-.tint-5 {
-  background: #e6edce;
-  color: #47651b;
+.avatar svg {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 .byline,
 .thread-end,
@@ -1338,7 +1324,7 @@ mark {
     gap: 10px;
     grid-template-columns: 32px minmax(0, 1fr);
   }
-  .monogram {
+  .avatar {
     width: 32px;
     height: 32px;
     font-size: 12px;

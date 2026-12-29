@@ -1,3 +1,4 @@
+import { publicText } from '../src/lib/publicNames.js';
 // Short, on-demand context for an existing result. Search itself stays on
 // our index. Only record identifiers are sent to the public file mirror.
 const mirror = 'https://mirrulations.s3.amazonaws.com/';
@@ -84,5 +85,6 @@ export async function preview(record, query) {
     for (const group of groups) {
       if (group[i] && passages.length < 3) passages.push(group[i]);
     }
+  for (const passage of passages) passage.text = publicText(record, passage.text);
   return { passages };
 }

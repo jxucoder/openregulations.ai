@@ -1,6 +1,9 @@
+import { publicText } from './lib/publicNames.js';
+import { accountButton, accountRecords, accountStatus, saveRecord, signedIn, startAccount } from './lib/account.js';
+import { bindColumns } from './lib/columns.js';
 import { continueDocket } from './lib/batches.js';
 import { bindDockets } from './lib/workspace.js';
-import { copyStrip, bindCopies } from './lib/copies.js';
+import { copyStrip, bindCopies, expandedGroups, templateLink } from './lib/copies.js';
 import { bindMessages } from './lib/channel.js';
 import { avatar, byline } from './lib/thread.js';
 import '@fontsource-variable/public-sans';
@@ -36,6 +39,8 @@ import {
 import { esc as e, fmtNum as num } from './lib/format';
 import { highlight, readable, notesCSV } from './lib/reading.js';
 import { docketId as tribalRightsId, analysis, bindAnalysis } from './lib/tribalRights.js';
+import { removalLink, removalPage, bindRemoval } from './lib/removal.js';
+import './styles/removal.css';
 import agencies from './lib/agencies.json';
 
 const API = import.meta.env.VITE_WORKER_URL || 'https://openregulations-api.jxucoder.workers.dev';
@@ -76,12 +81,14 @@ let savedCache;
 window.addEventListener('storage', (event) => {
   if (event.key === savedKey || event.key === null) savedCache = null;
 });
-function writeSaved(items) {
+async function writeSaved(items, key) {
+  if (signedIn()) return saveRecord(key, items[key]);
   const value = JSON.stringify(items);
   if (value !== localStorage.getItem(savedKey)) localStorage.setItem(savedKey, value);
   savedCache = items;
 }
 function saved() {
+  if (signedIn()) return accountRecords();
   try {
     return (savedCache ??= JSON.parse(localStorage.getItem(savedKey) || '{}'));
   } catch {
@@ -92,7 +99,7 @@ function mark(type, id) {
   const on = !!saved()[detail(type, id)];
   return `<button class="mark" aria-label="${on ? 'Remove saved record' : 'Save record'}" title="${on ? 'Remove saved record' : 'Save record'}" aria-pressed="${on}" data-type="${type}" data-save="${e(id)}">${icon(Bookmark, 21)}</button>`;
 }
-const logo = `<a class="brand" href="/" aria-label="OpenRegulations.ai home"><img src="/favicon.svg" width="34" height="34" alt="">OpenRegulations<span>.ai</span></a>`;
+const logo = `<a class="brand" href="/" aria-label="OpenRegulations.ai home"><img src="/favicon.svg" width="34" height="34" alt="">OpenRegulations<span>.ai</span><small class="dev-mode">Development mode</small></a>`;
 function form(values = {}) {
   return `<form action="/search" role="search" class="searchbox">
     ${icon(Search, 22)}<input name="q" type="search" maxlength="200" aria-label="Search" placeholder="${values.type === 'comments' ? 'Search comments, attachments, or IDs' : 'Search titles or enter a record ID'}" value="${e(values.q)}">
@@ -105,7 +112,7 @@ function form(values = {}) {
 }
 function layout(content, home = false) {
   main.innerHTML = `<header><div class="wrap nav">${logo}
-    <nav aria-label="Main"><a href="/agencies">Agencies</a><a href="/support">How to comment</a><a href="/saved">${icon(Bookmark, 17)} Saved</a></nav></div></header>
+    <nav aria-label="Main"><a href="/agencies">Agencies</a><a href="/support">How to comment</a><a href="/saved">${icon(Bookmark, 17)} Saved</a>${accountButton()}</nav></div></header>
     <main id="main" tabindex="-1">
     ${
       home
@@ -121,7 +128,7 @@ function layout(content, home = false) {
     }
     <div class="wrap">${content}</div></main>
     <footer><div class="wrap"><div>${logo}<p>Independent of the U.S. government. Submit comments at ${link(OFFICIAL, 'Regulations.gov')}.</p></div>
-    <nav><a href="/about">About</a><a href="/support">Commenting guide</a>${link(OFFICIAL + '/bulkdownload', 'Bulk download')}</nav></div></footer>`;
+    <nav><a href="/about">About</a>${removalLink()}<a href="/support">Commenting guide</a>${link(OFFICIAL + '/bulkdownload', 'Bulk download')}</nav></div></footer>`;
 }
 let signal;
 const recentReads = new Map();
@@ -309,7 +316,7 @@ function noteForm(id) {
   return `<form class="note-form">
     <label for="note">My notes</label>
     <textarea id="note" name="note" rows="3" maxlength="10000" placeholder="What matters in this comment?">${e(note)}</textarea>
-    <div><button type="submit" class="btn">Save note</button><span role="status">Saved in this browser only</span></div>
+    <div><button type="submit" class="btn">Save note</button><span role="status">${signedIn() ? 'Private to your account' : 'Saved in this browser only'}</span></div>
   </form>`;
 }
 function bindNotes(target, r) {
@@ -318,7 +325,7 @@ function bindNotes(target, r) {
   form.oninput = () => {
     status.textContent = 'Unsaved changes';
   };
-  form.onsubmit = (event) => {
+  form.onsubmit = async (event) => {
     event.preventDefault();
     const note = form.elements.note.value.trim();
     const key = detail('comments', r.id);
@@ -328,17 +335,19 @@ function bindNotes(target, r) {
       return;
     }
     const { id, docketId, title, agencyId, postedDate } = r;
-    items[key] = { id, docketId, title: title || id, agencyId, postedDate, type: 'comments', note };
+    items[key] = { id, docketId, title: byline(r), agencyId, postedDate, type: 'comments', note };
     try {
-      writeSaved(items);
+      await writeSaved(items, key);
     } catch {
-      status.textContent = 'Could not save on this device.';
+      status.textContent = 'Could not save the note. Please try again.';
       return;
     }
-    const button = target.querySelector('[data-save]');
+    for (const button of document.querySelectorAll('[data-save]')) {
+      if (button.dataset.save !== id) continue;
     button.setAttribute('aria-pressed', 'true');
     button.title = 'Remove saved record';
     button.setAttribute('aria-label', button.title);
+    }
     status.innerHTML = note
       ? 'Saved in <a href="/saved">Saved records</a>'
       : 'Note cleared. Bookmark kept.';
@@ -371,7 +380,7 @@ async function expandComment(panel) {
   try {
     const r = await records({ type: 'comments', id: panel.dataset.comment });
     if (!panel.isConnected) return;
-    const text = r.withdrawn ? 'Withdrawn' : readable(r.comment || '');
+    const text = r.withdrawn ? 'Withdrawn' : publicText(r, readable(r.comment || ''));
     output.innerHTML = `<p class="prose-text">${highlight(text || 'No comment text available. Check the original files.', panel.dataset.term)}</p>${r.withdrawn ? '' : attachments(r)}`;
   } catch {
     delete panel.dataset.loaded;
@@ -385,7 +394,7 @@ function card(type, r, context = {}) {
   const posted = date(r.postedDate || r.lastModifiedDate || r.modifyDate);
   if (comment) {
     const author = byline(r);
-    return `<article class="record thread">${avatar(author)}<div>
+    return `<article class="record thread">${avatar(author, r.id, r.organization)}<div>
       <div class="byline"><h3><a href="${e(url)}">${highlight(author, context.q)}</a></h3><time>${posted}</time>${mark(type, r.id)}</div>
       <div class="thread-info">${e(agency(r.agencyId))} · <a href="${e(url)}">${e(r.id)}</a></div>
       ${r.attachmentMatch ? `<div class="attachment-match">${icon(Paperclip, 14)} Match in attachment</div>` : ''}
@@ -454,35 +463,35 @@ function filters(p) {
 }
 function renderChannel(p, chips) {
   const docket = p.docket;
+  const divider = (name) => `<div class="column-divider" role="separator" aria-label="Resize ${name}" aria-orientation="vertical" tabindex="0" title="Drag to resize · Double-click to reset"></div>`;
   const name = docket || 'All comments';
   const comments = (id) => search({ type: 'comments', docket: id });
   main.innerHTML = `<main id="main" tabindex="-1" class="slack">
-    <div class="workspace-bar">${logo}${form(p)}<a href="/saved">${icon(Bookmark, 16)} Saved</a></div>
+    <div class="workspace-bar">${logo}${form(p)}<div class="workspace-account"><a href="/saved">${icon(Bookmark, 16)} Saved</a>${accountButton()}</div></div>
     <nav class="workspace-tabs" aria-label="Workspace panes">${['Dockets', 'Messages', 'Details'].map((label, i) => `<button data-tab="${i}" aria-pressed="${i === 1}">${label}</button>`).join('')}</nav>
     <div class="workspace" data-pane="1">
     <aside class="channels">
-      <div class="workspace-title">${icon(FolderOpen, 20)} Dockets</div>
-      <nav aria-label="Dockets">
-        <a href="${comments()}" ${!docket ? 'aria-current="page"' : ''}>${icon(MessageSquare, 16)} All comments</a>
-        <a href="/search?type=dockets">${icon(Search, 16)} Find a docket</a>
-        <a href="/explore">${icon(Landmark, 16)} Explore regulations</a>
-        <b>Agency channels</b>
-        <div class="docket-list">Loading…</div>
-      </nav>
-      <a class="workspace-about" href="/about">About this independent archive</a>
+      <div class="workspace-title">${icon(FolderOpen, 20)} Dockets<a href="/search?type=dockets" aria-label="Find a docket" title="Find a docket">${icon(Search, 17)}</a></div>
+      <label class="docket-search">${icon(Search, 15)}<input type="search" aria-label="Search dockets" placeholder="Search dockets" maxlength="200" autocomplete="off"></label>
+      ${removalLink()}
+      <nav class="docket-list" aria-label="Dockets"></nav>
     </aside>
+    ${divider('docket sidebar')}
     <section class="conversation">
       <div class="channel-heading"><h1>${docket ? `<button class="docket-summary" aria-haspopup="dialog"><strong># ${e(name)} ⌄</strong><small>Docket information</small></button>` : 'All comments'}</h1>
+      ${docket ? mark('dockets', docket) : ''}
       <button data-filters aria-expanded="false">${icon(SlidersHorizontal, 16)} Filters</button></div>
       <div class="message-filters" hidden>${filters(p)}</div>
       ${docket ? `<div class="channel-links"><strong>${icon(MessageSquare, 15)} Messages</strong><a href="${search({ type: 'documents', docket })}">${icon(FileText, 15)} Documents</a><a href="${detail('dockets', docket)}">Overview</a></div>` : ''}
       ${chips ? `<div class="chips">${chips}</div>` : ''}
       <div id="list">${loading}</div>
     </section>
+    ${divider('reading pane')}
     <aside class="reader" aria-label="Reading pane"><div class="reader-title"><button data-side="analysis" aria-pressed="true">${icon(Landmark, 17)} Analysis</button><button data-side="message" aria-pressed="false">${icon(MessageSquare, 16)} Message</button></div><div class="selected-message" hidden><p>Select a comment to read it here.</p></div><div class="reader-content">${docket === tribalRightsId ? analysis(comments(docket)) : loading}</div></aside>
     <dialog class="docket-dialog" aria-label="Docket information"><form method="dialog"><button aria-label="Close">${icon(X)}</button></form><div class="docket-body">${loading}</div></dialog>
     </div></main>`;
   const root = main.querySelector('.workspace');
+  bindColumns(root, signal);
   const brief = root.querySelector('.brief');
   if (brief) bindAnalysis(brief);
   const tabs = main.querySelectorAll('[data-tab]');
@@ -499,7 +508,7 @@ function renderChannel(p, chips) {
     toggle.setAttribute('aria-expanded', String(!panel.hidden));
     root.querySelector('.conversation').scrollTop = 0;
   };
-  bindDockets(root, docket, { records, agency, date, link, official: OFFICIAL });
+  bindDockets(root, docket, { records, agency, date, link, official: OFFICIAL, saved });
 }
 function dayLabel(r, p) {
   return r.latestDay && p.sort !== 'old'
@@ -516,16 +525,18 @@ function messages(rows, p, previous) {
       const name = byline(r);
       const url = detail('comments', r.id) + '?' + query(p);
       return `${divider}<article class="thread message" data-message="${e(r.id)}">
-      ${avatar(name)}<div>
+      ${avatar(name, r.id, r.organization)}<div>
       <div class="byline"><h3><a href="${e(url)}">${highlight(name, p.q)}</a></h3>
       <a class="message-id" href="${e(url)}">${e(p.docket ? '#' + r.id.split('-').pop() : r.id)}</a>
-      ${r.copyCount ? `<time title="Earliest posting day. Ties use the lowest comment ID.">First posted ${e(date(r.postedDate))}</time>` : ''}
+      ${r.copyCount || r.templateCount ? `<time title="Earliest posting of this wording">First posted ${e(date(r.postedDate))}</time>` : ''}
       ${mark('comments', r.id)}</div>
+      <div class="message-evidence"></div>
       <button type="button" class="open-message" aria-label="Read submission ${e(r.id)}"><span class="message-text">Loading comment…</span></button>
-      <button type="button" class="read-more" hidden>Read more →</button>
+      <button type="button" class="read-more" aria-expanded="false" hidden>Read more</button>
+      ${templateLink(r)}
       <button type="button" class="message-files" hidden>${icon(Paperclip, 17)}<span></span><small></small></button>
       ${r.attachmentMatch ? '<small class="attachment-match">Match in attachment</small>' : ''}
-      ${copyStrip(r)}
+      ${copyStrip(r, key => search({ ...p, expanded: [...expandedGroups(p.expanded), key].join(',') }))}
       ${passages(r.id, p, true)}
       </div></article>`;
     })
@@ -546,7 +557,7 @@ function list(data, p) {
     : `${num(data.total)} ${data.total === 1 ? 'result' : 'results'}`;
   const switchView =
     grouped || p.view === 'individual'
-      ? `<a class="view-toggle" href="${search({ ...p, view: grouped ? 'individual' : null, page: 1 })}">${grouped ? 'Show individually' : 'Group matching text'}</a>`
+      ? `<a class="view-toggle" href="${search({ ...p, view: grouped ? 'individual' : null, expanded: null, page: 1 })}">${grouped ? 'Show individually' : 'Group matching text'}</a>`
       : '';
   return `<div class="result-head"><h2>${count} ${switchView}</h2><label>Sort by
     <select id="sort">${options([['new', grouped ? 'Latest activity' : 'Newest first'], ['old', 'Oldest first'], ...(p.type === 'documents' ? [['due', 'Comments due']] : [])], p.sort)}</select></label></div>
@@ -554,11 +565,17 @@ function list(data, p) {
     ${!(p.docket && p.type === 'comments') && data.pages > 1 ? `<nav class="pages" aria-label="Result pages">${page > 1 ? pager(page - 1, icon(ChevronLeft)) : ''}${pages.map((n) => pager(n, n)).join('')}${page < data.pages ? pager(page + 1, icon(ChevronRight)) : ''}</nav>` : ''}
     ${!(p.docket && p.type === 'comments') && data.total > 500 ? '<p class="muted">Showing up to 500 results. Narrow your search to see more specific matches.</p>' : ''}`;
 }
-async function results(p) {
+async function results(p, message) {
   p.type = Object.hasOwn(kinds, p.type) ? p.type : 'documents';
   const continuous = p.type === 'comments' && !!p.docket;
   if (continuous) delete p.page;
-  const chips = Object.entries({
+  const expanded = continuous && p.view !== 'individual' ? expandedGroups(p.expanded) : [];
+  const collapse = expanded.map(key => {
+    const [kind, id] = key.split(':');
+    const remaining = expanded.filter(item => item !== key).join(',');
+    return `<a href="${search({ ...p, expanded: remaining })}">Regroup ${kind === 'added' ? 'added text' : 'copies'} · #${e(id.split('-').pop())} ${icon(X, 14)}</a>`;
+  }).join('');
+  const chips = collapse + Object.entries({
     agency: 'Agency',
     scope: 'Search in',
     kind: 'Type',
@@ -605,10 +622,15 @@ async function results(p) {
     }
     if (!target.isConnected) return;
     target.innerHTML = list(data, p);
-    if (data.submissions > data.total) bindCopies(target, records, p.docket, date);
+    if (group) bindCopies(target, records, p.docket, date);
     if (p.type === 'comments') {
       const append = bindMessages(target.closest('.workspace'), p, {
+        message, noteForm, bindNotes, mark, passages,
+        selectMessage(id) {
+          history.replaceState(history.state, '', search({ ...p, message: id }));
+        },
         rows: data.rows,
+        total: data.total,
         date,
         records,
         attachments,
@@ -661,7 +683,7 @@ async function record(type, id, context) {
   try {
     const r = await records({ type, id });
     if (!target.isConnected) return;
-    document.title = (r.title || id) + ' · OpenRegulations.ai';
+    document.title = (comment ? byline(r) : r.title || id) + ' · OpenRegulations.ai';
     const info = [
       ['Agency', agency(r.agencyId)],
       [label + ' ID', id],
@@ -675,7 +697,7 @@ async function record(type, id, context) {
       ['Federal Register number', r.frDocNum],
       ['RIN', r.rin],
     ].filter(([, v]) => v);
-    const description = r.comment || r.docAbstract || r.dkAbstract;
+    const description = publicText(r, r.comment) || r.docAbstract || r.dkAbstract;
     const parent = type === 'comments' ? r.commentOnDocumentId : null;
     const body = description
       ? `<p class="prose-text">${highlight(readable(description), comment && context.scope !== 'attachments' ? context.q : '')}</p>`
@@ -683,7 +705,7 @@ async function record(type, id, context) {
     const hasReference = /\battach(?:ed|ments?)?\b/i.test(r.comment || '');
     const fileList = attachments(r);
     target.innerHTML = `<div class="line"><span class="type">${e(r.docketType || (doc ? r.documentType : label) || label)}</span>${mark(type, id)}</div>
-      ${comment ? `<div class="thread thread-author">${avatar(byline(r))}<div><div class="byline">${heading(byline(r))}<time>${date(r.postedDate)}</time></div><div class="thread-info">${e(agency(r.agencyId))}</div></div></div>` : ` ${heading(r.title || r.id)}<div class="agency">${e(agency(r.agencyId))}</div>`}
+      ${comment ? `<div class="thread thread-author">${avatar(byline(r), r.id, r.organization)}<div><div class="byline">${heading(byline(r))}<time>${date(r.postedDate)}</time></div><div class="thread-info">${e(agency(r.agencyId))}</div></div></div>` : ` ${heading(r.title || r.id)}<div class="agency">${e(agency(r.agencyId))}</div>`}
       ${docket && id === tribalRightsId ? analysis(search({ type: 'comments', docket: id })) : ''}
       <div class="columns detail"><section>
       ${!docket && r.docketId ? `<a class="parent" href="${detail('dockets', r.docketId)}">${icon(FolderOpen)} View docket ${e(r.docketId)}</a>` : ''}
@@ -697,7 +719,7 @@ async function record(type, id, context) {
       ${docket ? `<nav class="tabs"><a aria-current="page" href="${search({ type: 'documents', docket: id })}">Documents</a><a href="${search({ type: 'comments', docket: id })}">Comments ${icon(ArrowRight)}</a></nav><div id="related">${loading}</div>` : ''}
       ${comment && r.docketId ? `<a class="thread-back" href="${search({ type: 'comments', docket: r.docketId })}">${icon(MessageSquare)} All comments in this docket</a>` : ''}
       ${comment && !r.withdrawn ? noteForm(id) : ''}
-      </section><aside class="facts"><h2>${label} details</h2><dl>${info.map(([k, v]) => `<dt>${e(k)}</dt><dd>${e(v)}</dd>`).join('')}</dl>${link(original, 'View original record')}</aside></div>`;
+      </section><aside class="facts"><h2>${label} details</h2><dl>${info.map(([k, v]) => `<dt>${e(k)}</dt><dd>${e(v)}</dd>`).join('')}</dl>${link(original, 'View original record')}${removalLink(id)}</aside></div>`;
     const brief = target.querySelector('.brief');
     if (brief) bindAnalysis(brief);
     if (comment && !r.withdrawn) bindNotes(target, r);
@@ -721,11 +743,14 @@ async function record(type, id, context) {
 }
 function simple(path) {
   let view;
-  if (path === '/saved') {
+  if (path === '/removal') {
+    document.title = 'Privacy removal request · OpenRegulations.ai';
+    view = removalPage(new URLSearchParams(location.search).get('id'));
+  } else if (path === '/saved') {
     const items = Object.values(saved()).reverse();
     view =
       heading('Saved records') +
-      '<p>Bookmarks and notes are stored in this browser.</p>' +
+      `<p>${signedIn() ? accountStatus() : 'Bookmarks and notes are stored in this browser.'}</p>` +
       (items.some((i) => i.note)
         ? `<button class="btn" id="export-notes">${icon(Download, 16)}Export notes as CSV</button>`
         : '') +
@@ -745,12 +770,13 @@ function simple(path) {
       <p>${link(OFFICIAL + '/commenting-guidance', 'Official commenting guidance')} · ${link(OFFICIAL + '/support', 'Regulations.gov help desk')}</p>`;
   } else if (path === '/about') {
     view = `${heading('About OpenRegulations.ai')}<p>This independent site helps you find federal rulemaking documents, dockets, and public comments. OpenRegulations.ai is unaffiliated with the U.S. government.</p>
-      <h2>Matching submissions</h2><p>When browsing a docket of up to 50,000 records, we group matching comment bodies of at least 100 characters, ignoring whitespace differences. The earliest posted record leads each group. Ties on the same day use the lowest comment ID. The avatars link to examples of other submissions with the same text. Counts include repeat filings and do not measure unique people or votes. Attachments can differ. Open the count to find each original, or choose Show individually. Searches and filtered views show individual records.</p>
+      <h2>Matching submissions</h2><p>When browsing a docket of up to 50,000 records, we group matching comment bodies of at least 100 characters, ignoring whitespace differences. Near matches allow up to ten formatting or final-period edits. Letters with an added passage are listed separately when the original wording remains intact. Automated checks can miss changes in meaning. Show in feed restores a group to the timeline. The earliest posting of the shared wording leads each group. Ties on the same day use the lowest comment ID. The avatars link to examples of other submissions with the same text. Counts include repeat filings and do not measure unique people or votes. Attachments can differ. Open the count to find each original, or choose Show individually. Searches and filtered views show individual records.</p>
       <h2>Where records come from</h2><p>Search and record details use our own archive of public data from ${link('https://registry.opendata.aws/mirrulations/', 'Mirrulations')} and Spicy Regs. Search by record ID or words in a title. Comment searches include organization names, comment text, and available attachment text. Each search word must occur somewhere in the same submission. Comment pages link to files listed in the Mirrulations inventory. To preview a match, our server reads a limited portion of the public text for up to ten PDFs. It sends file identifiers to Mirrulations and keeps your query on OpenRegulations. Scanned pages and files without extracted text may be missing from search results. We check for changes twice a day. New dockets can take longer to appear in the mirror.</p>
       <p>Featured proposals are recent proposed rules with open comment periods. Dates are displayed in U.S. Eastern time. Check the original agency notice for current deadlines.</p>
       <p>${link('https://github.com/jxucoder/openregulations.ai', 'Source code')}</p>`;
   } else view = heading('Page not found') + '<a href="/">Back to home</a>';
   layout(`<div class="simple">${crumbs('OpenRegulations.ai')}${view}</div>`);
+  if (path === '/removal') bindRemoval(main.querySelector('#removal'));
   document.querySelector('#export-notes')?.addEventListener('click', () => {
     const csv = notesCSV(Object.values(saved()).reverse());
     const anchor = document.createElement('a');
@@ -790,17 +816,25 @@ function render() {
     'dueTo',
     'sort',
     'view',
+    'expanded',
   ];
   const p = Object.fromEntries(
     [...new URLSearchParams(location.search)].filter(([key]) => allowed.includes(key)),
   );
   const match = path.match(/^\/(docket|document|comment)\/([\w.-]{2,100})$/);
   document.title = 'OpenRegulations.ai · Explore federal regulations';
-  if (path === '/') results({ type: 'comments', docket: tribalRightsId });
+  const message = new URLSearchParams(location.search).get('message');
+  if (match?.[1] === 'comment') {
+    const id = match[2];
+    const docket = p.docket || id.match(/^(.+)-[0-9]+$/)?.[1];
+    const params = { ...p, type: 'comments', docket };
+    history.replaceState(history.state, '', search({ ...params, message: id }));
+    results(params, id);
+  } else if (path === '/') results({ type: 'comments', docket: tribalRightsId });
   else if (path === '/explore') home();
   else if (path === '/search' || Object.hasOwn(kinds, path.substring(1))) {
     document.title = 'Search · OpenRegulations.ai';
-    results(path === '/search' ? p : { ...p, type: path.substring(1) });
+    results(path === '/search' ? p : { ...p, type: path.substring(1) }, /^[\w.-]{2,100}$/.test(message || "") ? message : undefined);
   } else if (match) record(match[1] + 's', match[2], p);
   else simple(path);
 }
@@ -810,7 +844,7 @@ function go(url) {
   window.scrollTo(0, 0);
   document.querySelector('main').focus({ preventScroll: true });
 }
-document.addEventListener('click', (event) => {
+document.addEventListener('click', async (event) => {
   const a = event.target.closest('a[href]');
   if (
     a &&
@@ -840,30 +874,35 @@ document.addEventListener('click', (event) => {
     const { type, save: id } = b.dataset;
     const items = { ...saved() },
       key = detail(type, id);
-    if (items[key]?.note && !confirm('Remove this bookmark and its note from this browser?'))
+    if (items[key]?.note && !confirm('Remove this bookmark and its note permanently?'))
       return;
     if (items[key]) delete items[key];
     else
       items[key] = {
         id,
         type,
-        title: b.closest('article,#record').querySelector('h3,h1').textContent,
+        title: b.closest('.channel-heading')?.querySelector('strong')?.textContent.replace(/ ⌄$/, '')
+          || b.closest('article,#record,.selected-message').querySelector('h3,h1,h2').textContent,
       };
     try {
-      writeSaved(items);
+      await writeSaved(items, key);
     } catch {
-      alert('This browser cannot store bookmarks.');
+      alert('Could not save this change. Please try again.');
       return;
     }
+    b.closest('.workspace')?.dispatchEvent(new Event('saved-change'));
     if (location.pathname === '/saved') render();
     else {
-      if (!items[key] && document.querySelector('.note-form')) {
+      if (!items[key] && document.querySelector('.selected-message [data-save]')?.dataset.save === id && document.querySelector('.note-form')) {
         document.querySelector('#note').value = '';
         document.querySelector('.note-form [role=status]').textContent = 'Removed from Saved';
       }
+      for (const b of document.querySelectorAll('[data-save]')) {
+        if (b.dataset.save !== id || b.dataset.type !== type) continue;
       b.setAttribute('aria-pressed', String(!!items[key]));
       b.title = items[key] ? 'Remove saved record' : 'Save record';
       b.setAttribute('aria-label', b.title);
+      }
     }
   }
 });
@@ -894,4 +933,4 @@ document.addEventListener('submit', (event) => {
   go(search(params));
 });
 window.addEventListener('popstate', render);
-render();
+startAccount(render);

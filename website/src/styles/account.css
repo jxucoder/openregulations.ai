@@ -1,0 +1,128 @@
+.workspace-account {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.workspace-account a {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: inherit;
+}
+button.account-button,
+.account-dialog form button {
+  padding: 9px 15px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: white;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.workspace-account .account-button {
+  background: white;
+  color: var(--navy);
+  padding: 7px 12px;
+}
+.account-dialog {
+  position: fixed;
+  margin: auto;
+  border: 0;
+  border-radius: 18px;
+  padding: clamp(22px, 5vw, 36px);
+  width: min(420px, 92vw);
+  color: var(--navy);
+  box-shadow: 0 20px 70px #09162740;
+  overflow-wrap: anywhere;
+}
+.account-dialog::backdrop {
+  background: #0b1b32a6;
+}
+.account-dialog h2 {
+  font-size: 23px;
+  line-height: 1.25;
+  letter-spacing: -0.03em;
+  margin: 14px 0;
+}
+.account-dialog form {
+  display: grid;
+  gap: 14px;
+  font-size: 14px;
+}
+.account-dialog p {
+  color: #536174;
+  margin: 0;
+}
+.account-dialog p:empty {
+  display: none;
+}
+.account-dialog [role='alert'] {
+  color: #a72c33;
+}
+.account-dialog input,
+.account-dialog textarea {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  border: 1px solid #bdc6d2;
+  border-radius: 8px;
+  padding: 11px;
+  font: inherit;
+  font-size: 16px;
+  resize: vertical;
+}
+.account-dialog .account-close {
+  position: absolute;
+  right: 16px;
+  top: 14px;
+  font-size: 24px;
+  padding: 4px 9px;
+}
+.account-dialog form button {
+  min-height: 44px;
+}
+.account-dialog form .google {
+  background: white;
+  color: var(--navy);
+  border: 1px solid #bdc6d2;
+}
+.account-dialog form button:is(.skip-purpose, .change, .resend),
+.account-retry {
+  color: var(--link);
+  background: transparent;
+  min-height: 28px;
+  padding: 0;
+}
+.account-dialog button:hover,
+.account-button:hover {
+  filter: brightness(0.92);
+}
+.account-dialog button:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+.account-or {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: #657489;
+}
+.account-or::before,
+.account-or::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+@media (max-width: 560px) {
+  .nav nav:has(.account-button) a:first-child {
+    display: none;
+  }
+  button.account-button {
+    padding: 7px 10px;
+    font-size: 13px;
+  }
+  .workspace-account {
+    gap: 8px;
+  }
+}

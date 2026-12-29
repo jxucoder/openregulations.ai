@@ -1,3 +1,4 @@
+import { byline, publicText } from '../lib/publicNames.js';
 import { getDocket } from '../lib/data.js';
 import { renderReport } from '../lib/markdown.js';
 import {
@@ -110,12 +111,12 @@ function structuredSections(analysis) {
           <ul class="mt-4 space-y-4">
             ${notable.map((n) => `
               <li class="card p-5">
-                <blockquote class="font-sans leading-relaxed text-ink-800">“${esc(decodeEntities(n.excerpt))}”</blockquote>
+                <blockquote class="font-sans leading-relaxed text-ink-800">“${esc(publicText(n, decodeEntities(n.excerpt)))}”</blockquote>
                 <div class="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-ink-500">
-                  <span><span class="font-semibold text-ink-800">${esc(n.author || 'Anonymous')}</span>${n.organization ? `, ${esc(n.organization)}` : ''}</span>
+                  <span><span class="font-semibold text-ink-800">${esc(n.author ? byline(n) : 'Anonymous')}</span>${n.organization ? `, ${esc(n.organization)}` : ''}</span>
                   ${n.comment_id ? `<a class="font-mono hover:text-accent-700" href="https://www.regulations.gov/comment/${encodeURIComponent(n.comment_id)}" target="_blank" rel="noopener noreferrer">${esc(n.comment_id)}</a>` : ''}
                 </div>
-                ${n.why_notable ? `<p class="mt-2 text-xs text-ink-500">Why it stands out: ${esc(n.why_notable)}</p>` : ''}
+                ${n.why_notable ? `<p class="mt-2 text-xs text-ink-500">Why it stands out: ${esc(publicText(n, n.why_notable))}</p>` : ''}
               </li>`).join('')}
           </ul>
         </div>` : ''}
@@ -174,8 +175,8 @@ export async function docketView(main, { id }) {
   }
 
   const total = docket.total_comments_at_sync ?? 0;
-  const rendered = report ? renderReport(report.report_html) : null;
-  const summaryAnalysis = !report && analysis?.executive_summary ? renderReport(analysis.executive_summary) : null;
+  const rendered = report ? renderReport(report.report_html, { authors: analysis?.notable_comments }) : null;
+  const summaryAnalysis = !report && analysis?.executive_summary ? renderReport(analysis.executive_summary, { authors: analysis.notable_comments }) : null;
   const body = rendered || summaryAnalysis;
   const closes = deadline(docket.comment_end_date);
   const daysLeft = daysUntil(docket.comment_end_date);
