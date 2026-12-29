@@ -1,0 +1,32 @@
+name: Build full text
+on:
+  workflow_dispatch:
+    inputs:
+      stamp:
+        required: true
+        type: string
+      stage:
+        type: choice
+        options: [body, attachments]
+permissions:
+  contents: read
+jobs:
+  split:
+    strategy:
+      fail-fast: false
+      matrix:
+        source: ${{ fromJSON(inputs.stage == 'body' && '["body"]' || '[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: g++ -O3 -std=c++17 src/jobs/fts/tokenize.cpp -lzstd -o /tmp/tokenize
+      - env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          SOURCE: ${{ matrix.source }}
+          STAMP: ${{ inputs.stamp }}
+          TOKENIZER: /tmp/tokenize
+          LC_ALL: C.UTF-8
+        run: uv run --frozen --with duckdb==2.0.1 --with zstandard python -u -m src.jobs.fulltext
