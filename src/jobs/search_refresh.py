@@ -2,6 +2,7 @@
 import gzip
 import hashlib
 import json
+import os
 import re
 from pathlib import Path
 from datetime import datetime
@@ -34,6 +35,15 @@ def overlay(db, bucket, root, table, base, files, prefix):
     removed = db.execute(f"""SELECT n FROM read_parquet(?) SEMI JOIN changes
         ON id=upper({ident}) ORDER BY n""", [str(maps / (table + ".parquet"))]).fetchall()
     extra = build(db, bucket, table, prefix, "SELECT * FROM changes", root / "overlay.parquet")
+    if table == "comments":
+        from src.jobs.derived import save
+        recent = root / "recent.parquet"
+        db.execute("""COPY (SELECT comment_id AS id, n,
+                    concat_ws(' ',agency_code,title,organization,comment) AS body,
+                    (title IS NOT NULL OR comment IS NOT NULL OR posted_date IS NOT NULL) AS visible
+                    FROM ordered JOIN (SELECT comment_id,comment FROM changes) USING(comment_id))
+                    TO ? (FORMAT parquet, COMPRESSION zstd)""", [str(recent)])
+        extra["recent"] = save(bucket, recent)
     extra.update(removed=[n for n, in removed])
     return extra
 
@@ -74,6 +84,8 @@ def refresh():
         meta = base[table]
         parts = {name: hashes for name, hashes in sorted(files.items()) if name.startswith(table + "-")}
         version = hashlib.sha256(encode([meta["prefix"], parts])).hexdigest()[:20]
+        if table == "comments":
+            version = hashlib.sha256(("text-v1" + version).encode()).hexdigest()[:20]
         prefix = f"search/updates/{version}/{table}"
         prior = previous.get(table, {}).get("extra", {})
         if parts:
@@ -90,10 +102,18 @@ def refresh():
         live[table] = meta
         extra = meta.get("extra", {})
         print(table, meta["count"] + extra.get("count", 0) - len(extra.get("removed", [])), "searchable")
+    old = previous.get("comments", {})
+    stamp = os.environ.get("ACTIVATE_TEXT") or old.get("full", {}).get("stamp")
+    if stamp:
+        from src.jobs.fulltext_update import update
+        update(bucket, live["comments"], old, stamp)
     for table, meta in live.items():
         payload = gzip.compress(encode(meta), 1, mtime=0)
         put(bucket, f"search/live-{table}.gz", payload)
     put(bucket, "search/live.json", encode(live))
+    if stamp:
+        from src.jobs.fulltext_update import expire_indexes
+        expire_indexes(bucket, live["comments"]["full"], old.get("full", {}))
     # Keep the last published overlay for in-flight requests. Remove older parts.
     keep = {v["extra"]["prefix"] for data in (previous, live) for v in data.values() if "extra" in v}
     for item in bucket.list("search/updates"):

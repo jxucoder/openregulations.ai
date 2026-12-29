@@ -24,26 +24,32 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
-      - run: uv run --frozen --with duckdb==2.0.1 python -m unittest discover -s tests
+      - name: Build and test search tools
+        run: |
+          g++ -O3 -std=c++17 src/jobs/fts/tokenize.cpp -lzstd -o /tmp/tokenize
+          g++ -O3 -std=c++17 src/jobs/fts/merge.cpp -o /tmp/merge
+          export TOKENIZER=/tmp/tokenize MERGER=/tmp/merge LC_ALL=C.UTF-8
+          uv run --frozen --with duckdb==2.0.1 --with zstandard python -m unittest discover -s tests
       - name: Seed and verify historical records
         if: inputs.history
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
-        run: uv run --frozen --with duckdb==2.0.1 python -u -m src.jobs.history
+        run: uv run --frozen --with duckdb==2.0.1 --with zstandard python -u -m src.jobs.history
       - name: Sync public comments and dockets
         if: ${{ !inputs.history }}
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
-        run: uv run --frozen --with duckdb==2.0.1 python -u -m src.jobs.mirrulations
+        run: uv run --frozen --with duckdb==2.0.1 --with zstandard python -u -m src.jobs.mirrulations
       - name: Refresh website search from the archive
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
         run: |
           if [ "${{ inputs.history }}" = "true" ]; then
-            uv run --frozen --with duckdb==2.0.1 python -u -m src.jobs.search_index
+            uv run --frozen --with duckdb==2.0.1 --with zstandard python -u -m src.jobs.search_index
           fi
-          uv run --frozen --with duckdb==2.0.1 python -u -m src.jobs.search_refresh
-          uv run --frozen --with duckdb==2.0.1 python -u -m src.jobs.attachments
+          export TOKENIZER=/tmp/tokenize MERGER=/tmp/merge LC_ALL=C.UTF-8
+          uv run --frozen --with duckdb==2.0.1 --with zstandard python -u -m src.jobs.search_refresh
+          uv run --frozen --with duckdb==2.0.1 --with zstandard python -u -m src.jobs.attachments

@@ -182,3 +182,20 @@ This project is licensed under the Apache License 2.0 - see the [LICENSE](LICENS
 - AI models from [Anthropic](https://www.anthropic.com) and [OpenAI](https://openai.com)
 - All prompts are open source and available in this repository
 - This is a technical learning project for exploring AI/LLM applications
+
+## Comment full-text search
+
+The portal indexes comment metadata, public comment bodies and text extracted by Mirrulations from attachments. An absent or empty extraction has no searchable attachment text. Multiple matching files and different extractors for the same attachment produce a single result per comment. Text matching is case-insensitive and requires every query word. Search results keep the portal's date ordering.
+
+### Rebuild from a new archive
+
+1. Build the existing mirror metadata index first. Run **Mirror extracted text** once. Keep the S3 inventory timestamp from the job. The bootstrap reads nonempty comment extractions, verifies object ETags and lengths, and writes private compressed batches. Rerun failed jobs with the same inventory to reuse checkpoints.
+2. Run **Build full text** twice with that inventory timestamp, once for each stage (`body` and `attachments`). The two stages share the baseline comment ID map. The optional `status` stage reports shard progress.
+3. When both stages succeed, run **Merge full text** with the same timestamp. The 32 partitions retain exact UTF-8 words and separate posting lists for record and attachment hits.
+4. Run **Build mirror search index** with `activate_text` set to that timestamp. The job checks all partition directories and builds corrections before publishing the comment manifest. Avoid replacing the metadata baseline in isolation after activation, as a new baseline needs matching postings.
+
+### Routine updates
+
+**Mirrulations Sync** runs twice daily. The indexer compares the latest inventory against the initial plans, downloads missing extraction versions, and replaces affected attachment postings. The cumulative comment overlay provides the current body text and IDs for revised comments. Unchanged generations reuse the published index. The previous generation remains readable during publication.
+
+For local integration tests, compile `src/jobs/fts/tokenize.cpp` (link with `-lzstd`) and `src/jobs/fts/merge.cpp` with C++17. Set `TOKENIZER` and `MERGER` to the respective executables, use a UTF-8 locale, and run the test command in `.github/workflows/mirrulations.yml`.

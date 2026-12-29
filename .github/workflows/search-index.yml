@@ -1,5 +1,11 @@
 name: Build mirror search index
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      activate_text:
+        description: Optional completed full-text inventory stamp
+        required: false
+        type: string
 permissions:
   contents: read
 concurrency:
@@ -13,9 +19,13 @@ jobs:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
       - env:
+          ACTIVATE_TEXT: ${{ inputs.activate_text }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
         run: |
-          uv run --frozen --with duckdb==2.0.1 python -u -m src.jobs.search_index
-          uv run --frozen --with duckdb==2.0.1 python -u -m src.jobs.search_refresh
-          uv run --frozen --with duckdb==2.0.1 python -u -m src.jobs.attachments
+          uv run --frozen --with duckdb==2.0.1 --with zstandard python -u -m src.jobs.search_index
+          g++ -O3 -std=c++17 src/jobs/fts/tokenize.cpp -lzstd -o /tmp/tokenize
+          g++ -O3 -std=c++17 src/jobs/fts/merge.cpp -o /tmp/merge
+          export TOKENIZER=/tmp/tokenize MERGER=/tmp/merge LC_ALL=C.UTF-8
+          uv run --frozen --with duckdb==2.0.1 --with zstandard python -u -m src.jobs.search_refresh
+          uv run --frozen --with duckdb==2.0.1 --with zstandard python -u -m src.jobs.attachments
