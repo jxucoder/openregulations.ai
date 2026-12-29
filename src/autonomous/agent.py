@@ -15,7 +15,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-import anthropic
+from src.llm import Gateway, GatewayError, redact
 import yaml
 
 from src.db import get_client
@@ -225,7 +225,7 @@ TOOL_DEFINITIONS = [
 # TOOL IMPLEMENTATIONS (wired to real services)
 # ============================================================================
 
-ALLOWED_TABLES = {"dockets", "comments", "analyses", "sync_log", "comment_embeddings"}
+ALLOWED_TABLES = {"dockets"}
 
 
 class ToolExecutor:
@@ -233,12 +233,11 @@ class ToolExecutor:
 
     def __init__(self, config: AgentConfig):
         self.config = config
-        self.client = anthropic.Anthropic()
         self.alerts: list[dict] = []
 
     def execute(self, name: str, inputs: dict) -> Any:
         """Route tool call to implementation."""
-        logger.info(f"Tool: {name}({json.dumps(inputs)[:200]})")
+        logger.info("Running analysis tool")
 
         handlers = {
             "query_database": self._query_database,
@@ -246,8 +245,6 @@ class ToolExecutor:
             "sync_active_dockets": self._sync_active_dockets,
             "analyze_docket": self._analyze_docket,
             "analyze_pending_dockets": self._analyze_pending_dockets,
-            "embed_docket": self._embed_docket,
-            "embed_pending_dockets": self._embed_pending_dockets,
             "generate_report": self._generate_report,
             "get_system_status": self._get_system_status,
             "send_alert": self._send_alert,
@@ -259,9 +256,11 @@ class ToolExecutor:
 
         try:
             return handler(inputs)
+        except GatewayError:
+            raise
         except Exception as e:
-            logger.error(f"Tool {name} failed: {e}")
-            return {"error": f"{type(e).__name__}: {str(e)}"}
+            logger.error("Tool failed")
+            return {"error": type(e).__name__}
 
     def _query_database(self, inputs: dict) -> Any:
         """Query Supabase tables with filters."""
@@ -270,7 +269,7 @@ class ToolExecutor:
             return {"error": f"Table '{table}' not allowed. Use: {', '.join(ALLOWED_TABLES)}"}
 
         db = get_client()
-        select = inputs.get("select", "*")
+        select = "id,agency,title,total_comments_at_sync"
         query = db.client.table(table).select(select)
 
         # Apply filters
@@ -375,7 +374,7 @@ class ToolExecutor:
             "timestamp": datetime.now(timezone.utc).isoformat(),
         }
         self.alerts.append(alert)
-        logger.warning(f"ALERT [{alert['severity']}]: {alert['message']}")
+        logger.warning("Agent alert")
         return {"logged": True, **alert}
 
 
@@ -397,7 +396,7 @@ class AutonomousAgent:
 
     def __init__(self, config_path: str = None):
         self.config = AgentConfig.load(config_path)
-        self.client = anthropic.Anthropic()
+        self.client = Gateway()
         self.tools = ToolExecutor(self.config)
 
     def run(self, task: str, inputs: dict = None) -> dict:
@@ -420,10 +419,10 @@ class AutonomousAgent:
         for key, value in inputs.items():
             task_prompt = task_prompt.replace(f"{{{key}}}", str(value))
 
-        logger.info(f"Starting task: {task} | Inputs: {inputs}")
+        logger.info("Starting task")
 
         # Initialize conversation
-        messages = [{"role": "user", "content": task_prompt}]
+        messages = [{"role": "user", "content": redact(task_prompt)}]
         iteration = 0
         max_iterations = self.config.safety.get("max_iterations", 15)
 
@@ -433,11 +432,10 @@ class AutonomousAgent:
             logger.info(f"Iteration {iteration}/{max_iterations}")
 
             # Call Claude
-            response = self.client.messages.create(
-                model=self.config.model.get("name", "claude-sonnet-5-5"),
+            response = self.client.send(
                 max_tokens=self.config.model.get("max_tokens", 4096),
                 system=self.config.system_prompt,
-                tools=TOOL_DEFINITIONS,
+                tools=[t for t in TOOL_DEFINITIONS if not t["name"].startswith("embed_")],
                 messages=messages,
             )
 
@@ -461,13 +459,13 @@ class AutonomousAgent:
             for block in response.content:
                 if block.type == "tool_use":
                     result = self.tools.execute(block.name, block.input)
+                    # Never forward comment rows, generated reports or error bodies as tool context.
+                    outcome = "Tool failed" if isinstance(result, dict) and "error" in result else "Tool completed"
                     tool_results.append(
                         {
                             "type": "tool_result",
                             "tool_use_id": block.id,
-                            "content": json.dumps(result, default=str)
-                            if isinstance(result, (dict, list))
-                            else str(result),
+                            "content": redact(json.dumps(result, default=str)) if block.name == "query_database" else outcome,
                         }
                     )
 
@@ -514,7 +512,7 @@ def main():
     print("\n" + "=" * 60)
     print("RESULT")
     print("=" * 60)
-    print(json.dumps(result, indent=2, default=str)[:3000])
+    print("Success:", result.get("success", False))
 
 
 if __name__ == "__main__":

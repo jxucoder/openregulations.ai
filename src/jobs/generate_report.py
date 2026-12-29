@@ -17,20 +17,8 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-try:
-    import anthropic
-except ImportError:
-    anthropic = None
-
 from src.db import Comment, Report, get_client
-from src.llm import MODEL, complete, text_of
-
-
-def get_claude_client():
-    """Get Anthropic client."""
-    if anthropic is None:
-        raise ImportError("Please install anthropic: pip install anthropic")
-    return anthropic.Anthropic()
+from src.llm import Gateway, GatewayError, comment_text, redact, MODEL, complete, text_of
 
 
 def detect_form_letters(comments: List[Comment], threshold: int = 5) -> Dict:
@@ -56,7 +44,7 @@ def detect_form_letters(comments: List[Comment], threshold: int = 5) -> Dict:
         if len(group) >= threshold:
             campaigns.append({
                 "id": f"campaign_{len(campaigns) + 1}",
-                "template": group[0].text[:500] if group[0].text else "",
+                "template": comment_text(group[0])[:500] if group[0].text else "",
                 "count": len(group),
                 "comment_ids": [c.id for c in group],
             })
@@ -131,10 +119,10 @@ def build_prompt(
     # Format sampled comments
     comments_text = ""
     for i, c in enumerate(sampled_comments, 1):
-        author = c.author or "Anonymous"
-        org = f" ({c.organization})" if c.organization else ""
+        author = f"Filing {c.id}"
+        org = f" ({redact(c.organization, c.author)})" if c.organization else ""
         state = f", {c.state}" if c.state else ""
-        text = (c.text or "")[:1500]
+        text = comment_text(c)[:1500]
         comments_text += f"\n---\n**Comment {i}** by {author}{org}{state}:\n{text}\n"
 
     return f"""You are a senior policy analyst at a nonpartisan research institute. You have been
@@ -173,6 +161,7 @@ Output rules:
 - Do NOT include a title/h1 -- one will be added automatically.
 
 Guidelines:
+- Cite filing IDs and organizations only. Omit personal names and contact details even in quotations.
 - Be a policy analyst, not a summarizer. Identify what matters, what's surprising,
   where commenters disagree with each other, and what decision-makers should pay attention to.
 - Quote specific comments. Use <blockquote> with attribution when they illustrate a point.
@@ -199,8 +188,8 @@ def generate_report(docket_id: str, sample_size: int = 300) -> Dict:
     4. Single Claude call to write the report as HTML
     5. Store HTML + metadata in reports table
     """
+    claude = Gateway()
     db = get_client()
-    claude = get_claude_client()
 
     log_id = db.log_sync_start("generate_report", docket_id)
 
@@ -244,7 +233,10 @@ def generate_report(docket_id: str, sample_size: int = 300) -> Dict:
         # Thinking counts toward max_tokens, so leave room beyond the report itself.
         response = complete(claude, prompt, max_tokens=16000)
 
-        report_html = text_of(response)
+        report_html = redact(text_of(response))
+        for comment in sampled:
+            if comment.author and comment.author.lower() in report_html.lower():
+                report_html = redact(report_html, comment.author)
         if not report_html.strip():
             raise ValueError(f"Empty report (stop_reason={response.stop_reason})")
         input_tokens = response.usage.input_tokens
@@ -280,8 +272,8 @@ def generate_report(docket_id: str, sample_size: int = 300) -> Dict:
         return report.to_dict()
 
     except Exception as e:
-        print(f"[REPORT] Error: {e}")
-        db.log_sync_error(log_id, str(e))
+        print(f"[REPORT] Error: {type(e).__name__}")
+        db.log_sync_error(log_id, type(e).__name__)
         raise
 
 
@@ -367,9 +359,11 @@ def run_all_reports(max_dockets: int = 5, sample_size: int = 300) -> List[Dict]:
         try:
             generate_report(docket_id, sample_size)
             results.append({"docket_id": docket_id, "status": "success"})
+        except GatewayError:
+            raise
         except Exception as e:
-            print(f"[REPORT] Failed: {e}")
-            results.append({"docket_id": docket_id, "status": "error", "error": str(e)})
+            print(f"[REPORT] Failed: {type(e).__name__}")
+            results.append({"docket_id": docket_id, "status": "error", "error": type(e).__name__})
 
     return results
 

@@ -20,6 +20,8 @@ on:
 
 jobs:
   generate:
+    # Leave scheduled inference dormant until the gateway is provisioned.
+    if: github.event_name == 'workflow_dispatch' || vars.ENABLE_GATEWAY_ANALYSIS == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -41,17 +43,21 @@ jobs:
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          SAMPLE: ${{ inputs.sample_size }}
+          MAX_DOCKETS: ${{ inputs.max_dockets }}
+          DOCKET: ${{ inputs.docket_id }}
+          AI_GATEWAY_API_KEY: ${{ secrets.AI_GATEWAY_API_KEY }}
         run: |
-          if [ -n "${{ github.event.inputs.docket_id }}" ]; then
+          : "${AI_GATEWAY_API_KEY:?Gateway not configured}"
+          if [ -n "$DOCKET" ]; then
             uv run python -m src.jobs.generate_report \
-              --docket-id "${{ github.event.inputs.docket_id }}" \
-              --sample-size "${{ github.event.inputs.sample_size || '300' }}"
+              --docket-id "$DOCKET" \
+              --sample-size "${SAMPLE:-300}"
           else
             uv run python -m src.jobs.generate_report \
               --all \
-              --max-dockets "${{ github.event.inputs.max_dockets || '5' }}" \
-              --sample-size "${{ github.event.inputs.sample_size || '300' }}"
+              --max-dockets "${MAX_DOCKETS:-5}" \
+              --sample-size "${SAMPLE:-300}"
           fi
 
       - name: Summary

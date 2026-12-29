@@ -9,9 +9,7 @@ import json
 import os
 from dataclasses import dataclass, asdict
 from typing import Optional
-from anthropic import Anthropic
-
-from src.llm import complete, text_of
+from src.llm import Gateway, comment_text, complete, text_of
 import requests
 import time
 from collections import defaultdict
@@ -172,7 +170,7 @@ class FormLetterDetectorAgent:
             if len(group) > 1:
                 campaigns.append(FormLetterCampaign(
                     id=f"campaign_{len(campaigns)+1}",
-                    template_preview=group[0].text[:200],
+                    template_preview=comment_text(group[0])[:200],
                     count=len(group),
                     percentage=len(group) / len(comments) * 100
                 ))
@@ -193,13 +191,13 @@ class ThemeExtractorAgent:
     """Uses Claude to extract themes from comments."""
     
     def __init__(self):
-        self.client = Anthropic()
+        self.client = Gateway()
     
     def extract(self, comments: list[Comment], docket_title: str) -> list[Theme]:
         """Extract themes from unique comments."""
         
         comments_text = "\n\n---\n\n".join([
-            f"[{c.author}, {c.state or 'Unknown'}]: {c.text[:800]}"
+            f"[{c.id}, {c.state or 'Unknown'}]: {comment_text(c)[:800]}"
             for c in comments[:50]  # Limit for token budget
         ])
         
@@ -249,13 +247,13 @@ class SentimentAnalyzerAgent:
     """Analyzes overall sentiment distribution."""
     
     def __init__(self):
-        self.client = Anthropic()
+        self.client = Gateway()
     
     def analyze(self, comments: list[Comment], docket_title: str) -> dict:
         """Get sentiment breakdown."""
         
         sample = comments[:30]
-        comments_text = "\n".join([f"- {c.text[:200]}" for c in sample])
+        comments_text = "\n".join([f"- {comment_text(c)[:200]}" for c in sample])
         
         prompt = f"""Based on these comments about "{docket_title}", estimate the sentiment:
 
@@ -288,7 +286,7 @@ class ReportGeneratorAgent:
     """Generates executive summary and report."""
     
     def __init__(self):
-        self.client = Anthropic()
+        self.client = Gateway()
     
     def generate_summary(self, analysis: dict) -> str:
         """Generate executive summary."""
@@ -359,7 +357,7 @@ class CommentAnalyzerOrchestrator:
         # Step 4: Analyze sentiment
         print("  📊 Analyzing sentiment...")
         sentiment = self.sentiment_analyzer.analyze(comments, docket_title)
-        print(f"     Sentiment: {sentiment}")
+
         
         # Step 5: Build result
         analysis = {
@@ -411,12 +409,5 @@ def main():
         json.dump(result, f, indent=2)
     print(f"\n📄 Saved to {args.output}")
     
-    # Print summary
-    print("\n" + "="*60)
-    print("EXECUTIVE SUMMARY")
-    print("="*60)
-    print(result["executive_summary"])
-
-
 if __name__ == "__main__":
     main()

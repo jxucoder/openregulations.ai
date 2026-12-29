@@ -19,20 +19,8 @@ from collections import Counter
 from dotenv import load_dotenv
 load_dotenv()
 
-try:
-    import anthropic
-except ImportError:
-    anthropic = None
-
 from src.db import get_client, Comment, Analysis
-from src.llm import complete, text_of
-
-
-def get_claude_client():
-    """Get Anthropic client."""
-    if anthropic is None:
-        raise ImportError("Please install anthropic: pip install anthropic")
-    return anthropic.Anthropic()
+from src.llm import Gateway, GatewayError, comment_text, redact, complete, text_of
 
 
 def analyze_docket(docket_id: str, sample_size: int = 200) -> Dict:
@@ -54,8 +42,8 @@ def analyze_docket(docket_id: str, sample_size: int = 200) -> Dict:
     Returns:
         Analysis results dict
     """
+    claude = Gateway()
     db = get_client()
-    claude = get_claude_client()
     
     log_id = db.log_sync_start("analyze_docket", docket_id)
     
@@ -86,7 +74,7 @@ def analyze_docket(docket_id: str, sample_size: int = 200) -> Dict:
         
         # 3. Sample unique comments for LLM analysis
         sample = unique_comments[:sample_size]
-        sample_texts = [c.text for c in sample if c.text]
+        sample_texts = [comment_text(c) for c in sample if c.text]
         
         # 4. Extract themes (Claude)
         print(f"[ANALYZE] Extracting themes from {len(sample_texts)} comments...")
@@ -136,8 +124,8 @@ def analyze_docket(docket_id: str, sample_size: int = 200) -> Dict:
         return analysis.to_dict()
         
     except Exception as e:
-        print(f"[ANALYZE] Error: {e}")
-        db.log_sync_error(log_id, str(e))
+        print(f"[ANALYZE] Error: {type(e).__name__}")
+        db.log_sync_error(log_id, type(e).__name__)
         raise
 
 
@@ -172,7 +160,7 @@ def detect_form_letters(comments: List[Comment], threshold: float = 0.85) -> Dic
             # This is a campaign
             campaigns.append({
                 "id": f"campaign_{len(campaigns)+1}",
-                "template": group[0].text[:500] if group[0].text else "",
+                "template": comment_text(group[0])[:500] if group[0].text else "",
                 "count": len(group),
                 "comment_ids": [c.id for c in group]
             })
@@ -284,7 +272,7 @@ def find_notable_comments(client, comments: List[Comment]) -> List[Dict]:
     
     # Format comments for analysis
     comments_text = "\n\n".join([
-        f"[{c.id}] by {c.author or 'Anonymous'}{' (' + c.organization + ')' if c.organization else ''}:\n{c.text[:500]}"
+        f"[{c.id}] by [filer]{' (' + redact(c.organization, c.author) + ')' if c.organization else ''}:\n{comment_text(c)[:500]}"
         for c in comments[:30]
         if c.text
     ])
@@ -302,7 +290,7 @@ Return JSON array of top 5 notable comments:
 [
   {{
     "comment_id": "ID from above",
-    "author": "Name",
+    "author": "Anonymous",
     "organization": "Org or null",
     "quality_score": 1-5,
     "excerpt": "Key quote (50-100 words)",
@@ -406,9 +394,11 @@ def run_analysis(max_dockets: int = 3) -> List[Dict]:
         try:
             result = analyze_docket(docket_id)
             results.append({"docket_id": docket_id, "status": "success"})
+        except GatewayError:
+            raise
         except Exception as e:
-            print(f"[ANALYZE] Failed: {e}")
-            results.append({"docket_id": docket_id, "status": "error", "error": str(e)})
+            print(f"[ANALYZE] Failed: {type(e).__name__}")
+            results.append({"docket_id": docket_id, "status": "error", "error": type(e).__name__})
     
     return results
 
@@ -428,8 +418,6 @@ if __name__ == "__main__":
         result = analyze_docket(args.docket_id, args.sample_size)
         print(f"\n[ANALYZE] Complete!")
         print(f"  Themes: {len(result.get('themes', []))}")
-        print(f"  Sentiment: {result.get('sentiment')}")
-        print(f"  Summary: {result.get('executive_summary', '')[:200]}...")
     elif args.all:
         results = run_analysis(args.max_dockets)
         print(f"\n[ANALYZE] Analyzed {len(results)} dockets")

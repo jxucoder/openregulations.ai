@@ -19,6 +19,8 @@ on:
 
 jobs:
   analyze:
+    # Leave scheduled inference dormant until the gateway is provisioned.
+    if: github.event_name == 'workflow_dispatch' || vars.ENABLE_GATEWAY_ANALYSIS == 'true'
     runs-on: ubuntu-latest
     
     steps:
@@ -37,17 +39,19 @@ jobs:
         run: |
           uv venv
           source .venv/bin/activate
-          uv pip install requests anthropic
+          uv sync --frozen
       
       - name: Run analysis
         env:
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          LIMIT: ${{ inputs.limit }}
+          DOCKET: ${{ inputs.docket_id }}
+          AI_GATEWAY_API_KEY: ${{ secrets.AI_GATEWAY_API_KEY }}
           REGULATIONS_API_KEY: ${{ secrets.REGULATIONS_API_KEY }}
         run: |
-          source .venv/bin/activate
-          python -m src.agents.comment_analyzer \
-            --docket ${{ github.event.inputs.docket_id || 'NHTSA-2025-0491' }} \
-            --limit ${{ github.event.inputs.limit || '100' }} \
+          : "${AI_GATEWAY_API_KEY:?Gateway not configured}"
+          uv run --frozen python -m src.agents.comment_analyzer \
+            --docket "${DOCKET:-NHTSA-2025-0491}" \
+            --limit "${LIMIT:-100}" \
             --output analysis-${{ github.run_id }}.json
       
       - name: Upload results
@@ -56,17 +60,3 @@ jobs:
           name: analysis-${{ github.run_id }}
           path: analysis-*.json
           retention-days: 30
-      
-      - name: Print summary
-        run: |
-          echo "## Analysis Complete" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          cat analysis-*.json | python -c "
-          import json, sys
-          data = json.load(sys.stdin)
-          print(f\"**Docket:** {data['docket_id']}\")
-          print(f\"**Comments:** {data['total_comments']}\")
-          print(f\"**Form Letters:** {data['form_letter_percentage']:.0f}%\")
-          print(f\"**Sentiment:** {data['sentiment']}\")
-          print(f\"\n**Summary:**\n{data['executive_summary']}\")
-          " >> $GITHUB_STEP_SUMMARY
