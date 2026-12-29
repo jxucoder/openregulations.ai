@@ -11,12 +11,13 @@ export function byline(record) {
 }
 
 export function avatar(name) {
-  const words = name.match(/[\p{L}\p{N}]+/gu) || [];
+  const author = name.replace(/\s*\(part \d+ of \d+\)$/i, '');
+  const words = author.match(/[\p{L}\p{N}]+/gu) || [];
   const initials = words
     .slice(0, 2)
     .map((word) => [...word][0])
     .join('')
     .toUpperCase();
-  const tint = Array.from(name).reduce((value, c) => (value * 31 + c.codePointAt(0)) % 6, 0);
+  const tint = Array.from(author).reduce((value, c) => (value * 31 + c.codePointAt(0)) % 6, 0);
   return `<div aria-hidden="true" class="monogram tint-${tint}">${esc(initials || '•')}</div>`;
 }

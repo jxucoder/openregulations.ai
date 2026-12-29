@@ -1,0 +1,346 @@
+#main > .wrap:has(.workspace) {
+  width: 100%;
+  max-width: none;
+}
+#app:has(.workspace) .nav {
+  width: 96%;
+  min-height: 54px;
+}
+.workspace {
+  display: flex;
+  height: calc(100dvh - 55px);
+  min-height: 480px;
+  border-bottom: 1px solid var(--border);
+  font-size: 15px;
+  --rail: #182947;
+}
+.channels,
+.reader,
+.conversation {
+  overflow: auto;
+  overscroll-behavior: contain;
+  min-width: 0;
+}
+.channels {
+  flex: 0 0 252px;
+  color: #e7efff;
+  background: var(--rail);
+  padding: 0 10px 24px;
+}
+.workspace-title,
+.reader-title,
+.channel-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 58px;
+  padding: 10px 18px;
+  border-bottom: 1px solid var(--border);
+  font-size: 17px;
+  font-weight: 660;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: white;
+}
+.workspace-title {
+  background: var(--rail);
+  padding-inline: 10px;
+  border-color: #ffffff24;
+  margin-bottom: 12px;
+  color: white;
+}
+.channels nav {
+  display: grid;
+  gap: 2px;
+}
+.channels nav a {
+  padding: 8px 10px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-radius: 5px;
+  color: #dbe5f7;
+  font-weight: 470;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.channels nav b {
+  color: #a2b5d7;
+  margin: 18px 10px 5px;
+  font-size: 13px;
+}
+.channels nav a:hover {
+  background: #ffffff19;
+  text-decoration: none;
+}
+.channels nav a[aria-current] {
+  background: #305eb0;
+  color: white;
+  font-weight: 640;
+}
+.channels .filter-panel {
+  padding: 16px 10px;
+  background: transparent;
+  border-radius: 0;
+  margin-top: 16px;
+  border-top: 1px solid #ffffff24;
+}
+.channels summary,
+.channels label,
+.channels legend {
+  font-size: 14px;
+}
+.channels .filters a {
+  color: white;
+}
+.channels .filters input,
+.channels select {
+  background: #253b60;
+  color: white;
+  border-color: #ffffff30;
+  color-scheme: dark;
+  padding: 7px;
+  min-width: 0;
+  max-width: 100%;
+  font-size: 13px;
+  border-radius: 5px;
+}
+.channels .filters .btn {
+  border-radius: 5px;
+  font-size: 14px;
+  padding: 8px;
+}
+.channels summary::after {
+  border-color: white;
+}
+.conversation {
+  flex: 1;
+  container-type: inline-size;
+}
+.channel-heading,
+.reader-title,
+.conversation .result-head {
+  justify-content: space-between;
+}
+.channel-heading {
+  flex-wrap: wrap;
+}
+.channel-heading h1 {
+  margin: 0;
+  font-size: 18px;
+  overflow-wrap: anywhere;
+  letter-spacing: -0.02em;
+}
+.channel-heading h1 span {
+  color: #788597;
+}
+.channel-heading .searchbox {
+  width: min(100%, 390px);
+  padding: 0 5px 0 10px;
+  gap: 7px;
+  border-radius: 6px;
+  background: #f5f7fb;
+  box-shadow: none;
+}
+.channel-heading .searchbox input {
+  height: 34px;
+  font-size: 14px;
+  font-weight: 430;
+}
+.channel-heading .searchbox button {
+  background: transparent;
+  color: #4c607d;
+  width: 30px;
+  height: 30px;
+}
+.channel-heading .searchbox svg {
+  width: 17px;
+}
+.conversation :is(.pending, .error, .muted, .chips) {
+  padding-inline: 18px;
+}
+.conversation .result-head {
+  padding: 10px 20px 0;
+  border: 0;
+}
+.conversation .result-head h2 {
+  font-size: 14px;
+  color: #56657b;
+  font-weight: 550;
+  letter-spacing: 0;
+}
+.conversation .result-head select {
+  border: none;
+  font-size: 14px;
+  font-weight: 550;
+  padding: 5px;
+}
+.conversation .result-head label {
+  font-size: 0;
+  gap: 0;
+}
+.day-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #425169;
+  font-size: 13px;
+  font-weight: 610;
+  margin: 14px 0 10px;
+}
+.day-divider::before,
+.day-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: #dce1e9;
+}
+.message {
+  padding: 11px 22px;
+  cursor: pointer;
+}
+.message .monogram {
+  border-radius: 50%;
+}
+.message:hover {
+  background: #f6f8fb;
+}
+.message[aria-current] {
+  background: #edf4ff;
+  box-shadow: inset 3px 0 #2669cb;
+}
+.message .mark {
+  right: 14px;
+  top: 6px;
+}
+.message .byline {
+  padding-right: 32px;
+  gap: 3px 10px;
+}
+.message-id {
+  font-size: 12px;
+  color: #62718a;
+}
+.open-message {
+  display: block;
+  text-align: left;
+  width: 100%;
+  white-space: pre-line;
+  line-height: 1.5;
+  margin-top: 2px;
+  overflow-wrap: anywhere;
+}
+.message-files:not([hidden]) {
+  display: flex;
+  width: fit-content;
+  max-width: 100%;
+  align-items: center;
+  gap: 9px;
+  margin-top: 8px;
+  border: 1px solid #d5dce7;
+  border-radius: 7px;
+  background: white;
+  padding: 9px 13px;
+  font-size: 14px;
+  color: #235fac;
+  font-weight: 550;
+  text-align: left;
+}
+.message-files small {
+  font-weight: 430;
+  color: #53637b;
+}
+.message-files span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.reader {
+  flex: 0 0 clamp(340px, 32vw, 560px);
+  background: white;
+  border-left: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.reader-title button {
+  padding: 5px;
+  display: flex;
+}
+.reader-content {
+  padding: 18px;
+}
+.reader-content .byline {
+  margin-bottom: 8px;
+  flex-wrap: nowrap;
+}
+.reader-content small {
+  color: #52617a;
+}
+.reader-actions {
+  display: flex;
+  gap: 12px 20px;
+  flex-wrap: wrap;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+  margin-top: 18px;
+  font-size: 14px;
+}
+@media (max-width: 1090px) {
+  .reader {
+    position: fixed;
+    inset: 0 0 0 auto;
+    width: min(440px, 100%);
+    z-index: 10;
+    box-shadow: -10px 0 38px #0e1c3230;
+  }
+}
+@media (max-width: 740px) {
+  .workspace {
+    height: auto;
+    display: block;
+  }
+  .channels,
+  .conversation {
+    overflow: visible;
+  }
+  .channels {
+    padding: 8px 12px;
+  }
+  .workspace-title {
+    display: none;
+  }
+  .channels nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px;
+  }
+  .channels nav b,
+  .channels nav a:first-child {
+    display: none;
+  }
+  .channels nav a {
+    font-size: 13px;
+    padding: 6px;
+    gap: 4px;
+  }
+  .channels .filter-panel {
+    padding: 6px;
+    margin-top: 4px;
+  }
+  .channel-heading {
+    padding: 10px 14px;
+    gap: 7px;
+  }
+  .channel-heading h1 {
+    font-size: 16px;
+  }
+  .channel-heading .searchbox {
+    width: 100%;
+  }
+  .message {
+    padding: 10px 12px;
+  }
+  .message .mark {
+    right: 4px;
+  }
+}

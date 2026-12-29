@@ -1,6 +1,8 @@
+import { bindMessages } from './lib/channel.js';
 import { avatar, byline } from './lib/thread.js';
 import '@fontsource-variable/public-sans';
 import './styles/portal.css';
+import './styles/channel.css';
 import {
   Search,
   ArrowUpRight,
@@ -414,7 +416,59 @@ function filters(p) {
     }
     ${!dockets ? `<fieldset><legend>Posted</legend>${field('after', 'From')}${field('before', 'Through')}</fieldset>` : ''}
     ${docs ? `<fieldset><legend>Comments due</legend><button type="button" data-upcoming>Upcoming deadlines</button>${field('dueFrom', 'From')}${field('dueTo', 'Through')}</fieldset>` : ''}
-    <button class="btn">Apply filters</button><a href="${search({ q: p.q, type: p.type })}">Clear filters</a></form></details>`;
+    <button class="btn">Apply filters</button><a href="${search({ q: p.q, type: p.type, docket: p.docket })}">Clear filters</a></form></details>`;
+}
+function channel(p, chips) {
+  const docket = p.docket;
+  const name = docket || 'public-comments';
+  return `<div class="workspace">
+  <aside class="channels">
+    <div class="workspace-title">${icon(Landmark, 20)} Federal records</div>
+    <nav aria-label="Record channels">
+      <a href="/saved">${icon(Bookmark)} Saved</a>
+      <a href="${search({ type: 'dockets', q: p.q, agency: p.agency })}">${icon(FolderOpen)} Dockets</a>
+      <a href="${search({ type: 'documents', q: p.q, agency: p.agency, docket })}">${icon(FileText)} Documents</a>
+      <b>Channels</b>
+      <a href="${search({ type: 'comments', q: p.q })}" ${!docket ? 'aria-current="page"' : ''}># &nbsp; public-comments</a>
+      ${
+        docket
+          ? `<a aria-current="page" href="${search({ type: 'comments', docket })}"># &nbsp; ${e(docket)}</a>
+      <a href="${detail('dockets', docket)}">${icon(FolderOpen, 16)} ${docket === tribalRightsId ? 'Docket & analysis' : 'Docket overview'}</a>`
+          : ''
+      }
+    </nav>
+    ${filters(p)}
+  </aside>
+  <section class="conversation">
+    <div class="channel-heading"><h1><span>#</span> ${e(name)}</h1>${form(p)}</div>
+    ${chips ? `<div class="chips">${chips}</div>` : ''}
+    <div id="list">${loading}</div>
+  </section>
+  <aside class="reader" aria-label="Submission" hidden><div class="reader-title">Submission<button aria-label="Close submission">${icon(X, 20)}</button></div><div class="reader-content" aria-live="polite"></div></aside>
+  </div>`;
+}
+function messages(rows, p) {
+  let previous;
+  return rows
+    .map((r) => {
+      const posted = date(r.postedDate) || 'Date unavailable';
+      const divider =
+        previous === posted ? '' : `<div class="day-divider"><time>${posted}</time></div>`;
+      previous = posted;
+      const name = byline(r);
+      const url = detail('comments', r.id) + '?' + query(p);
+      return `${divider}<article class="thread message" data-message="${e(r.id)}">
+      ${avatar(name)}<div>
+      <div class="byline"><h3><a href="${e(url)}">${highlight(name, p.q)}</a></h3>
+      <a class="message-id" href="${e(url)}">${e(p.docket ? '#' + r.id.split('-').pop() : r.id)}</a>
+      ${mark('comments', r.id)}</div>
+      <button type="button" class="open-message" aria-label="Read submission ${e(r.id)}"><span class="message-text">Loading comment…</span></button>
+      <button type="button" class="message-files" hidden>${icon(Paperclip, 17)}<span></span><small></small></button>
+      ${r.attachmentMatch ? '<small class="attachment-match">Match in attachment</small>' : ''}
+      ${passages(r.id, p, true)}
+      </div></article>`;
+    })
+    .join('');
 }
 function list(data, p) {
   if (!data.rows.length)
@@ -427,7 +481,7 @@ function list(data, p) {
     `<a href="${search({ ...p, page: n })}" ${n === page ? 'aria-current="page"' : ''}>${label}</a>`;
   return `<div class="result-head"><h2>${num(data.total)} ${data.total === 1 ? 'result' : 'results'}</h2><label>Sort by
     <select id="sort">${options([['new', 'Newest first'], ['old', 'Oldest first'], ...(p.type === 'documents' ? [['due', 'Comments due']] : [])], p.sort)}</select></label></div>
-    ${data.rows.map((r) => card(p.type, r, p)).join('')}
+    ${p.type === 'comments' ? messages(data.rows, p) : data.rows.map((r) => card(p.type, r, p)).join('')}
     ${data.pages > 1 ? `<nav class="pages" aria-label="Result pages">${page > 1 ? pager(page - 1, icon(ChevronLeft)) : ''}${pages.map((n) => pager(n, n)).join('')}${page < data.pages ? pager(page + 1, icon(ChevronRight)) : ''}</nav>` : ''}
     ${data.total > 500 ? '<p class="muted">Showing up to 500 results. Narrow your search to see more specific matches.</p>' : ''}`;
 }
@@ -454,13 +508,24 @@ async function results(p) {
         `<a href="${search({ type: key, q: p.q, agency: p.agency, docket: key !== 'dockets' ? p.docket : '' })}" ${key === p.type ? 'aria-current="page"' : ''}>${icon(node)}${titles[key]}</a>`,
     )
     .join('');
-  layout(`<div class="results">${form(p)}<nav class="tabs" aria-label="Search records">${tabs}</nav>
+  if (p.type === 'comments') layout(channel(p, chips));
+  else
+    layout(`<div class="results">${form(p)}<nav class="tabs" aria-label="Search records">${tabs}</nav>
     ${p.docket ? `<p>In docket <a href="${detail('dockets', p.docket)}">${e(p.docket)}</a> · <a href="${search({ type: p.type, q: p.q })}">Search all dockets</a></p>` : ''}
     ${chips ? `<div class="chips">${chips}</div>` : ''}<div class="columns search-results">${filters(p)}<div id="list" aria-live="polite">${loading}</div></div></div>`);
   const target = document.querySelector('#list');
   try {
     const data = await records(p);
+    if (!target.isConnected) return;
     target.innerHTML = list(data, p);
+    if (p.type === 'comments')
+      bindMessages(target.closest('.workspace'), p, {
+        records,
+        attachments,
+        link,
+        official: OFFICIAL,
+        signal,
+      });
     target
       .querySelector('#sort')
       ?.addEventListener('change', (event) =>
