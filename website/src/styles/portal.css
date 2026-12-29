@@ -646,6 +646,13 @@ input:not(.searchbox input) {
   fill: var(--link);
   color: var(--link);
 }
+.attachment-match {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--link);
+  font-weight: 600;
+}
 .meta {
   display: flex;
   gap: 8px 22px;

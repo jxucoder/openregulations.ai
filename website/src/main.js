@@ -5,6 +5,7 @@ import {
   ArrowUpRight,
   FileText,
   MessageSquare,
+  Paperclip,
   FolderOpen,
   ChevronRight,
   Bookmark,
@@ -77,7 +78,7 @@ function mark(type, id) {
 const logo = `<a class="brand" href="/" aria-label="OpenRegulations.ai home"><img src="/favicon.svg" width="34" height="34" alt="">OpenRegulations<span>.ai</span></a>`;
 function form(values = {}) {
   return `<form action="/search" role="search" class="searchbox">
-    ${icon(Search, 22)}<input name="q" type="search" maxlength="200" aria-label="Search" placeholder="Search titles or enter a record ID" value="${e(values.q)}">
+    ${icon(Search, 22)}<input name="q" type="search" maxlength="200" aria-label="Search" placeholder="${values.type === 'comments' ? 'Search comments, attachments, or IDs' : 'Search titles or enter a record ID'}" value="${e(values.q)}">
     ${Object.entries(values)
       .filter(([key]) => !['q', 'page', 'sort', 'id'].includes(key))
       .map(([k, v]) => `<input type="hidden" name="${e(k)}" value="${e(v)}">`)
@@ -222,7 +223,7 @@ function card(type, r) {
     ${r.openForComment && type === 'documents' ? '<b class="open">Open for comment</b>' : ''}${mark(type, r.id)}</div>
     <h3><a href="${url}">${e(r.title || r.id)}</a></h3>
     ${r.agencyId ? `<div class="agency">${e(agency(r.agencyId))}</div>` : ''}
-    <div class="meta"><span>${e(r.id)}</span>${posted ? `<span>${type === 'dockets' ? 'Updated' : 'Posted'} ${posted}</span>` : ''}
+    <div class="meta">${r.attachmentMatch ? `<span class="attachment-match">${icon(Paperclip, 14)}Match in attachment</span>` : ''}<span>${e(r.id)}</span>${posted ? `<span>${type === 'dockets' ? 'Updated' : 'Posted'} ${posted}</span>` : ''}
     ${r.commentEndDate ? `<span>Comments due ${date(r.commentEndDate)}</span>` : ''}</div></article>`;
 }
 function options(items, selected) {
@@ -249,6 +250,18 @@ function filters(p) {
       .filter((k) => p[k])
       .map((k) => `<input type="hidden" name="${k}" value="${e(p[k])}">`)
       .join('')}
+    ${
+      p.type === 'comments'
+        ? `<label>Search in<select name="scope">${options(
+            [
+              ['', 'Comments & attachments'],
+              ['comments', 'Comments only'],
+              ['attachments', 'Attachments only'],
+            ],
+            p.scope,
+          )}</select></label>`
+        : ''
+    }
     <label>Agency<select name="agency"><option value="">All agencies</option>${options(agencyOptions, p.agency)}</select></label>
     ${
       docs || dockets
@@ -281,6 +294,7 @@ async function results(p) {
   p.type = Object.hasOwn(kinds, p.type) ? p.type : 'documents';
   const chips = Object.entries({
     agency: 'Agency',
+    scope: 'Search in',
     kind: 'Type',
     after: 'Posted from',
     before: 'Posted through',
@@ -413,7 +427,7 @@ function simple(path) {
       <p>${link(OFFICIAL + '/commenting-guidance', 'Official commenting guidance')} · ${link(OFFICIAL + '/support', 'Regulations.gov help desk')}</p>`;
   } else if (path === '/about') {
     view = `${heading('About OpenRegulations.ai')}<p>This independent site helps you find federal rulemaking documents, dockets, and public comments. OpenRegulations.ai is unaffiliated with the U.S. government.</p>
-      <h2>Where records come from</h2><p>Search and record details use our own archive of public data from Mirrulations and Spicy Regs. Search by record ID or words in a title. Comment searches also include organization names. Comment pages link to files listed in the Mirrulations inventory. Attachment contents are not included in keyword searches. We check for changes twice a day. New dockets can take longer to appear in the mirror.</p>
+      <h2>Where records come from</h2><p>Search and record details use our own archive of public data from ${link('https://registry.opendata.aws/mirrulations/', 'Mirrulations')} and Spicy Regs. Search by record ID or words in a title. Comment searches include organization names, comment text, and available attachment text. Each search word must occur somewhere in the same submission. Comment pages link to files listed in the Mirrulations inventory. Scanned pages and files without extracted text may be missing from search results. We check for changes twice a day. New dockets can take longer to appear in the mirror.</p>
       <p>Featured proposals are recent proposed rules with open comment periods. Dates are displayed in U.S. Eastern time. Check the original agency notice for current deadlines.</p>
       <p>${link('https://github.com/jxucoder/openregulations.ai', 'Source code')}</p>`;
   } else view = heading('Page not found') + '<a href="/">Back to home</a>';
@@ -438,6 +452,7 @@ function render() {
     'type',
     'docket',
     'agency',
+    'scope',
     'page',
     'kind',
     'after',

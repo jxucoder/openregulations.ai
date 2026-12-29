@@ -170,3 +170,42 @@ test('loads details only from private Supabase ranges and fails closed on storag
   assert.equal((await run()).status, 503);
   assert.ok(calls.every((url) => url.startsWith(root)));
 });
+
+test('unifies words across body and files, replaces stale attachment terms and marks hits', async () => {
+  const { base, files } = fixture();
+  const block = (name, entries) => {
+    const data = Buffer.from(
+      JSON.stringify(
+        Object.fromEntries(
+          Object.entries(entries).map(([word, ids]) => [Buffer.from(word).toString('hex'), ids]),
+        ),
+      ),
+    );
+    files.set(name + '/8', data);
+    return [['ff', [8, 0, data.length]]];
+  };
+  const head = block('full/terms/16', { water: [0, -1, -2, -3, -4] });
+  const air = block('full/terms/air', { air: [0, 1, 2, 3, 4] });
+  base.full = {
+    root: 'full',
+    prefix: 'search/changes',
+    removed: [2],
+    head: block('changes', { water: [-5, -33], air: [32] }),
+  };
+  const read = async (path, ptr) => {
+    if (path === 'live-comments.gz') return base;
+    if (!ptr) return { head: path === 'full/terms/16.gz' ? head : air };
+    if (path.startsWith('full/terms/') && !files.has(path)) return files.get('full/terms/air/8');
+    return files.get(path);
+  };
+  const result = await searchMirror(read, parse('type=comments&q=air+water'));
+  assert.equal(result.total, 4);
+  assert.deepEqual(result.rows.map((x) => x.id).sort(), ['EPA-0', 'EPA-1', 'EPA-3', 'EPA-4']);
+  assert.ok(result.rows.every((x) => x.attachmentMatch));
+  assert.equal((await searchMirror(read, parse('type=comments&q=water&agency=EPA'))).total, 4);
+  assert.equal((await searchMirror(read, parse('type=comments&q=water&scope=comments'))).total, 1);
+  assert.equal(
+    (await searchMirror(read, parse('type=comments&q=water&scope=attachments'))).total,
+    4,
+  );
+});

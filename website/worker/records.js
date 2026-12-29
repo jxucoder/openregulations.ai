@@ -1,3 +1,4 @@
+import { textFilters } from './fulltext.js';
 const idPattern = /^[\w][\w.-]{1,99}$/;
 const response = (body, status = 200) =>
   Response.json(body, {
@@ -134,7 +135,7 @@ function lowerBound(list, value) {
 function contains(hit, n) {
   return hit.bits ? hit.bits[n >> 3] & (1 << (n & 7)) : hit.list[lowerBound(hit.list, n)] === n;
 }
-async function matches(c, q, removed) {
+async function matches(c, q, removed, full, exact) {
   const { meta, block } = c;
   const keys = [];
   for (const [name, prefix] of [
@@ -143,13 +144,17 @@ async function matches(c, q, removed) {
     ['kind', 'k'],
   ])
     if (q[name]) keys.push(prefix + q[name].toLowerCase());
-  let exact;
-  if (q.q && idPattern.test(q.q) && /[-_]/.test(q.q)) exact = await c.id(q.q);
+  if (exact === null) return { total: 0, hits: [] };
   if (exact === undefined && q.q) {
     if (!q.words.length) return { total: 0, hits: [] };
     keys.push(...q.words.map((w) => 'w' + w));
   }
-  const filters = await Promise.all(keys.map(c.term));
+  const filters = await Promise.all(
+    keys.map((key) =>
+      full && key.startsWith('w') ? full(key.slice(1), !!c.isExtra) : c.term(key),
+    ),
+  );
+  c.sources = filters.filter((f) => f.attachment);
   if (exact !== undefined) filters.push({ list: [exact] });
   if (filters.some((x) => x.list?.length === 0)) return { total: 0, hits: [] };
   const dates = Object.entries(await block(meta.days));
@@ -217,7 +222,8 @@ async function matches(c, q, removed) {
   } else {
     // Common words and agencies use a dense bitmap. Reuse the stored count
     // for a single unbounded filter and stop once the requested page is full.
-    const known = filters.length === 1 && start === 0 && end === meta.count;
+    const known =
+      filters.length === 1 && filters[0].count !== undefined && start === 0 && end === meta.count;
     if (known) total = filters[0].count;
     const low = start >> 3,
       high = (end + 7) >> 3;
@@ -261,9 +267,17 @@ export async function searchMirror(read, q) {
     }
     return null;
   }
+  let exact, extraExact;
+  if (q.q && idPattern.test(q.q) && /[-_]/.test(q.q)) {
+    [exact, extraExact] = await Promise.all([base.id(q.q), extra?.id(q.q)]);
+    if (extraExact !== undefined) exact = null;
+    else if (exact !== undefined) extraExact = null;
+  }
+  const full = q.type === 'comments' && meta.full && q.q ? textFilters(read, meta, q.scope) : null;
+  if (extra) extra.isExtra = true;
   const groups = await Promise.all([
-    matches(base, q, removed),
-    ...(extra ? [matches(extra, q, new Set())] : []),
+    matches(base, q, removed, full, exact),
+    ...(extra ? [matches(extra, q, new Set(), full, extraExact)] : []),
   ]);
   const total = groups.reduce((sum, g) => sum + g.total, 0);
   const asc = q.sort === 'old' || (q.type === 'documents' && q.sort === 'due');
@@ -271,7 +285,11 @@ export async function searchMirror(read, q) {
     .flatMap((g) => g.hits)
     .sort((a, b) => (a.date === b.date ? 0 : (a.date < b.date ? -1 : 1) * (asc ? 1 : -1)));
   const rows = await Promise.all(
-    hits.slice((q.page - 1) * 25, q.page * 25).map(({ c, n }) => c.row(n)),
+    hits.slice((q.page - 1) * 25, q.page * 25).map(async ({ c, n }) => {
+      const row = await c.row(n);
+      if (c.sources?.some((f) => contains(f.attachment, n))) row.attachmentMatch = true;
+      return row;
+    }),
   );
   return { rows, total, pages: Math.min(20, Math.ceil(total / 25)) };
 }
@@ -302,7 +320,7 @@ export async function records(request, env, ctx) {
   const url = new URL(request.url);
   const q = buildQuery(url.searchParams);
   if (!q) return response({ error: 'Invalid filters' }, 400);
-  const key = new Request(url.origin + '/mirror-v2' + url.search);
+  const key = new Request(url.origin + '/mirror-v3' + url.search);
   const cached = await caches.default.match(key);
   if (cached) return cached;
   try {
