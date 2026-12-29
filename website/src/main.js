@@ -1,3 +1,4 @@
+import { bindProfile, defaults, profile } from './lib/profile.js';
 import { publicText } from './lib/publicNames.js';
 import { accountButton, accountRecords, accountStatus, saveRecord, signedIn, startAccount } from './lib/account.js';
 import { bindColumns } from './lib/columns.js';
@@ -473,8 +474,8 @@ function renderChannel(p, chips) {
     <aside class="channels">
       <div class="workspace-title">${icon(FolderOpen, 20)} Dockets<a href="/search?type=dockets" aria-label="Find a docket" title="Find a docket">${icon(Search, 17)}</a></div>
       <label class="docket-search">${icon(Search, 15)}<input type="search" aria-label="Search dockets" placeholder="Search dockets" maxlength="200" autocomplete="off"></label>
-      ${removalLink()}
       <nav class="docket-list" aria-label="Dockets"></nav>
+      ${profile()}
     </aside>
     ${divider('docket sidebar')}
     <section class="conversation">
@@ -492,6 +493,10 @@ function renderChannel(p, chips) {
     </div></main>`;
   const root = main.querySelector('.workspace');
   bindColumns(root, signal);
+  bindProfile(root, signal, next => {
+    const message = new URLSearchParams(location.search).get('message');
+    go(search({ ...p, ...next, page: null, expanded: null, message }));
+  });
   const brief = root.querySelector('.brief');
   if (brief) bindAnalysis(brief);
   const tabs = main.querySelectorAll('[data-tab]');
@@ -508,7 +513,7 @@ function renderChannel(p, chips) {
     toggle.setAttribute('aria-expanded', String(!panel.hidden));
     root.querySelector('.conversation').scrollTop = 0;
   };
-  bindDockets(root, docket, { records, agency, date, link, official: OFFICIAL, saved });
+  bindDockets(root, docket, { records, agency, date, link, official: OFFICIAL, saved, signal });
 }
 function dayLabel(r, p) {
   return r.latestDay && p.sort !== 'old'
@@ -557,7 +562,7 @@ function list(data, p) {
     : `${num(data.total)} ${data.total === 1 ? 'result' : 'results'}`;
   const switchView =
     grouped || p.view === 'individual'
-      ? `<a class="view-toggle" href="${search({ ...p, view: grouped ? 'individual' : null, expanded: null, page: 1 })}">${grouped ? 'Show individually' : 'Group matching text'}</a>`
+      ? `<a class="view-toggle" href="${search({ ...p, view: grouped ? 'individual' : 'grouped', expanded: null, page: 1 })}">${grouped ? 'Show individually' : 'Group matching text'}</a>`
       : '';
   return `<div class="result-head"><h2>${count} ${switchView}</h2><label>Sort by
     <select id="sort">${options([['new', grouped ? 'Latest activity' : 'Newest first'], ['old', 'Oldest first'], ...(p.type === 'documents' ? [['due', 'Comments due']] : [])], p.sort)}</select></label></div>
@@ -568,6 +573,11 @@ function list(data, p) {
 async function results(p, message) {
   p.type = Object.hasOwn(kinds, p.type) ? p.type : 'documents';
   const continuous = p.type === 'comments' && !!p.docket;
+  if (p.type === 'comments') {
+    const prefs = defaults();
+    if (!p.sort && prefs.sort === 'old') p.sort = 'old';
+    if (continuous && !p.view && prefs.view === 'individual') p.view = 'individual';
+  }
   if (continuous) delete p.page;
   const expanded = continuous && p.view !== 'individual' ? expandedGroups(p.expanded) : [];
   const collapse = expanded.map(key => {
@@ -822,7 +832,7 @@ function render() {
     [...new URLSearchParams(location.search)].filter(([key]) => allowed.includes(key)),
   );
   const match = path.match(/^\/(docket|document|comment)\/([\w.-]{2,100})$/);
-  document.title = 'OpenRegulations.ai · Explore federal regulations';
+  document.title = 'OpenRegulations.ai · Dockets and public comments';
   const message = new URLSearchParams(location.search).get('message');
   if (match?.[1] === 'comment') {
     const id = match[2];

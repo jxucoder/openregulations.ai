@@ -140,7 +140,7 @@ function bindSearch(root, list, current, records) {
   };
 }
 
-export function bindDockets(root, id, { records, agency, date, link, official, saved }) {
+export function bindDockets(root, id, { records, agency, date, link, official, saved, signal }) {
   const list = root.querySelector('.docket-list');
   const heading = root.querySelector('.docket-summary');
   const dialog = root.querySelector('dialog');
@@ -207,6 +207,31 @@ export function bindDockets(root, id, { records, agency, date, link, official, s
     delete group.dataset.offset;
     if (group.open) load(group);
   });
+  // Refresh long-lived tabs without disturbing the selected docket or reading pane.
+  if (import.meta.env?.PROD) {
+    const refresh = async () => {
+      if (document.hidden || !list.isConnected) return;
+      const groups = [...list.querySelectorAll(':scope > details[data-offset]')]
+        .filter(g => ['trending','recent','closing','agencies'].includes(g.dataset.section));
+      if (!groups.length) return;
+      const before = discovery?.updatedAt;
+      const current = await loadSnapshot(records).catch(() => null);
+      if (!current?.updatedAt || before === current.updatedAt || signal.aborted) return;
+      for (const group of groups) {
+        if (group.hasAttribute('aria-busy')) continue;
+        const count = +group.dataset.offset;
+        group.querySelectorAll(':scope > a,:scope > p,:scope > button,:scope > details').forEach(el => el.remove());
+        delete group.dataset.offset;
+        if (group.open) {
+          do { await load(group); }
+          while (group.dataset.offset && +group.dataset.offset < count && group.querySelector(':scope > button:not([disabled])')?.textContent === 'Show more');
+        }
+      }
+    };
+    const timer = setInterval(refresh, 15 * 60 * 1000);
+    signal.addEventListener('abort', () => clearInterval(timer), { once: true });
+    document.addEventListener('visibilitychange', refresh, { signal });
+  }
   if (!id) return;
   heading.onclick = () => dialog.showModal();
   dialog.onclick = (event) => {
@@ -245,6 +270,22 @@ export function bindDockets(root, id, { records, agency, date, link, official, s
 // The hosted search index supports agency filters. The dated discovery rankings
 // are exported separately so opening a section never scans millions of filings.
 let discovery;
+export async function loadSnapshot(records) {
+  try {
+    const data = await records({ type: 'dockets', section: 'discovery' });
+    if (!data.updatedAt || !['agencies', 'recent', 'trending', 'closing'].every(k => Array.isArray(data[k])))
+      throw new Error('Invalid discovery data');
+    if (!discovery?.updatedAt || Date.parse(data.updatedAt) > Date.parse(discovery.updatedAt)) discovery = data;
+  } catch (error) {
+    if (error.name === 'AbortError') throw error;
+    if (!discovery) {
+      const response = await fetch('/discovery.json');
+      if (!response.ok) throw new Error('Discovery unavailable');
+      discovery ??= await response.json();
+    }
+  }
+  return discovery;
+}
 export async function discoveryPage(records, { section, agency, offset = 0, sort }) {
   if (section === 'agency') {
     const page = Math.floor(offset / 25) + 1;
@@ -256,11 +297,7 @@ export async function discoveryPage(records, { section, agency, offset = 0, sort
     }
     return { rows, more: offset + rows.length < Math.min(data.total, 500) };
   }
-  discovery ??= fetch('/discovery.json').then(r => {
-    if (!r.ok) throw new Error('Discovery unavailable');
-    return r.json();
-  }).catch(error => { discovery = undefined; throw error; });
-  const snapshot = await discovery;
+  const snapshot = await loadSnapshot(records);
   let rows = [...snapshot[section]];
   if (section === 'trending') {
     if (sort === 'title') rows.sort((a,b) => (a.title || a.id).localeCompare(b.title || b.id));

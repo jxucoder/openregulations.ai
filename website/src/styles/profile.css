@@ -1,0 +1,33 @@
+.workspace[data-pane='0'] .channels { display: flex; }
+@media (min-width: 961px) {
+  .workspace .channels { display: flex; }
+}
+.workspace .channels { flex-direction: column; padding-bottom: 0; overflow: hidden; }
+.channels .docket-list { flex: 1; min-height: 0; overflow-y: auto; align-content: start; padding-bottom: 16px; }
+.channels .workspace-title, .channels .docket-search { flex-shrink: 0; }
+.profile { position: relative; margin: 0 -10px; border-top: 1px solid #ffffff26; padding: 7px; }
+.profile-toggle, #profile-options :is(button,a) {
+  display: flex; align-items: center; gap: 10px; width: 100%; text-align: left;
+  padding: 9px 12px; border-radius: 7px; color: inherit; font-size: 14px;
+}
+.profile-toggle { font-weight: 600; }
+.profile-toggle:hover, .profile-toggle[aria-expanded=true] { background: #ffffff12; }
+.profile-toggle span { flex: 1; }
+.profile-toggle small { display: block; font-size: 12px; font-weight: 400; color: #c0d2eb; }
+#profile-options {
+  position: absolute; bottom: calc(100% + 4px); left: 8px; right: 8px; background: white;
+  color: #152e50; padding: 5px; border-radius: 10px; box-shadow: 0 8px 26px #0518334d; z-index: 4;
+}
+#profile-options :is(button,a):hover { background: #edf3fb; text-decoration: none; }
+#profile-options .removal-link { border-top: 1px solid #dde5ed; border-radius: 0; font-size: 13px; }
+.reading-settings {
+  margin: auto; width: min(420px, 94vw); padding: 24px; border: 0; border-radius: 16px;
+  color: #152e50; box-shadow: 0 18px 48px #05183333;
+}
+.reading-settings::backdrop { background: #05183366; }
+.reading-settings form, .reading-settings label { display: grid; gap: 16px; font-size: 14px; }
+.reading-settings label { font-weight: 600; gap: 5px; }
+.reading-settings form div { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.reading-settings select { background: white; border: 1px solid #bac8d9; border-radius: 6px; padding: 9px; font-weight: 400; }
+.reading-settings [data-reset] { color: #155da9; }
+.reading-settings [role=status]:empty { display: none; }

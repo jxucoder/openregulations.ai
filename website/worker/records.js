@@ -418,6 +418,12 @@ export async function records(request, env, ctx) {
   if (cached) return cached;
   try {
     const read = storage(env);
+    if (q.type === 'dockets' && q.section === 'discovery') {
+      const snapshot = await read('live-sidebar.gz');
+      const result = response(snapshot);
+      ctx.waitUntil(caches.default.put(key, result.clone()));
+      return result;
+    }
     if (q.feed === '2' && q.type === 'comments') read('live-attachments.gz').catch(() => {});
     const data = await searchMirror(read, q);
     if (!data) return response({ error: 'Record not found' }, 404);

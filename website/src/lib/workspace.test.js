@@ -51,3 +51,15 @@ test('only Trending has a sort control, defaulting to comment count', () => {
   assert.deepEqual([...html.matchAll(/<option value="(\w+)"/g)].map(m => m[1]),
     ['comments', 'latest', 'title']);
 });
+
+import { discoveryPage } from './workspace.js';
+test('live discovery advances and retains the last good snapshot on failure', async () => {
+  const options = { section: 'trending' };
+  const live = id => async () => ({
+    updatedAt: '2026-04-0' + id + 'T00:00:00Z', trending: [{id}], agencies: [], closing: [], recent: [],
+  });
+  for (const [fetcher, expected] of [[live(1), 1], [live(2), 2], [live(1), 2], [async () => ({}), 2]]) {
+    const page = await discoveryPage(fetcher, options);
+    assert.equal(page.rows[0].id, expected);
+  }
+});

@@ -36,6 +36,11 @@ export function bindColumns(root, signal) {
       else localStorage.removeItem(storageKey);
     } catch { /* Resizing still works without storage. */ }
   }
+  root.addEventListener('reset-columns', () => {
+    preferred = [];
+    paint();
+    save();
+  });
   paint();
   const observer = new ResizeObserver(paint);
   observer.observe(root);
