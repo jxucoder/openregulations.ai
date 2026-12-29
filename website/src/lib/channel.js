@@ -64,11 +64,22 @@ export function bindMessages(root, params, tools) {
         });
     }
   });
-  for (const row of root.querySelectorAll('[data-message]')) {
-    const item = items.get(row.dataset.message);
-    if (item.withdrawn || item.files || item.attachmentsUnavailable) show(row, item);
-    else observer.observe(row);
+  function append(container, rows) {
+    for (const item of rows) items.set(item.id, item);
+    for (const row of container.querySelectorAll('[data-message]')) {
+      const item = items.get(row.dataset.message);
+      if (item.withdrawn || item.files || item.attachmentsUnavailable) show(row, item);
+      else observer.observe(row);
+    }
+    if (container !== root && !panel.querySelector('.brief')) {
+      const opened = [...panel.querySelectorAll('details')].map((el) => el.open);
+      panel.innerHTML = pageAnalysis([...items.values()], tools.date);
+      panel.querySelectorAll('details').forEach((el, i) => {
+        el.open = !!opened[i];
+      });
+    }
   }
+  append(root, tools.rows);
   signal.addEventListener('abort', () => observer.disconnect(), { once: true });
   root.addEventListener('keydown', (event) => {
     if (
@@ -119,6 +130,7 @@ export function bindMessages(root, params, tools) {
       }
     }
   });
+  return append;
 }
 
 export function pageAnalysis(rows, date) {
@@ -129,7 +141,7 @@ export function pageAnalysis(rows, date) {
     if (!groups.has(day)) groups.set(day, []);
     groups.get(day).push(r);
   }
-  return `<h2>Posting activity</h2><p>${rows.length} messages on this page, grouped by first posting date. Positions have not been reviewed for this view.</p>
+  return `<h2>Posting activity</h2><p>${rows.length} loaded messages, grouped by first posting date. Positions have not been reviewed for this view.</p>
   ${[...groups]
     .map(
       ([

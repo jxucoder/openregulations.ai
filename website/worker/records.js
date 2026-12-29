@@ -22,6 +22,15 @@ export function buildQuery(params) {
     q.page > 20
   )
     return;
+  if (
+    q.cursor &&
+    (q.type !== 'comments' ||
+      q.feed !== '2' ||
+      !q.docket ||
+      q.page !== 1 ||
+      !/^(?:g\d{1,5}|(?:-|\d{1,8}),(?:-|\d{1,8}))$/.test(q.cursor))
+  )
+    return;
   for (const k of ['id', 'agency', 'docket']) if (q[k] && !idPattern.test(q[k])) return;
   for (const k of ['after', 'before', 'dueFrom', 'dueTo'])
     if (q[k] && !/^\d{4}-\d{2}-\d{2}$/.test(q[k])) return;
@@ -120,6 +129,14 @@ function collection(read, meta) {
     return r;
   }
   async function message(n, feed) {
+    if (feed === '2') {
+      const item = await row(n);
+      const [record, files] = await Promise.all([
+        message(n, true),
+        commentFiles(read, item).catch(() => null),
+      ]);
+      return files ? { ...record, files } : { ...record, attachmentsUnavailable: true };
+    }
     if (!feed) return row(n);
     try {
       const record = await row(n, true);
@@ -195,6 +212,7 @@ async function matches(c, q, removed, full, exact) {
   const dueSort = q.type === 'documents' && q.sort === 'due';
   const hits = [];
   const limit = q.grouping === true ? meta.count : q.page * 25;
+  const resume = q.grouping ? undefined : q.cursor?.split(',')[c.isExtra ? 1 : 0];
   let total = 0;
 
   // The calendar is stored in increasing deadline order, independent of posting
@@ -219,6 +237,7 @@ async function matches(c, q, removed, full, exact) {
     filters.push({ list: eligible.sort((a, b) => a - b) });
   }
   function collect(n) {
+    if (resume && resume !== '-' && (old ? n >= Number(resume) : n <= Number(resume))) return;
     if (hits.length < limit && !removed.has(n))
       hits.push({ date: dates[lowerBound(ends, n + 1)][0], n, c });
   }
@@ -298,7 +317,26 @@ export async function searchMirror(read, q) {
   const full = q.type === 'comments' && meta.full && q.q ? textFilters(read, meta, q.scope) : null;
   if (extra) extra.isExtra = true;
   const collections = extra ? [base, extra] : [base];
+  const indexed =
+    q.group === '1' && q.type === 'comments' && q.docket && collections.every((c) => c.meta.groups);
+  const bodyIndex = new Map();
+  // Start independent directory lookups together, then reuse their reads below.
+  if (indexed) {
+    for (const c of collections) {
+      const index = c.meta.groups;
+      const groups = collection(read, index);
+      bodyIndex.set(
+        index,
+        groups
+          .id(q.docket)
+          .then((ptr) => (ptr ? groups.block(ptr) : []))
+          .catch(() => null),
+      );
+      c.block(c.meta.days).catch(() => {});
+    }
+  }
   q = { ...q, grouping: await enableGroups(q, collections) };
+  if (q.cursor && q.cursor.startsWith('g') !== q.grouping) throw new Error('Stale cursor');
   if (q.copies && !q.grouping) return { rows: [], total: 0 };
   const groups = await Promise.all([
     matches(base, q, removed, full, exact),
@@ -313,20 +351,28 @@ export async function searchMirror(read, q) {
     return groupHits(
       hits,
       collections,
-      async (index, key) => {
-        const groups = collection(read, index);
-        const ptr = await groups.id(key);
-        return ptr ? groups.block(ptr) : [];
+      async (index) => {
+        const data = await bodyIndex.get(index);
+        if (!data) throw new Error('Missing groups');
+        return data;
       },
       q,
     );
   const rows = await Promise.all(
     hits.slice((q.page - 1) * 25, q.page * 25).map(async ({ c, n }) => {
-      const row = await c.message(n, q.feed === '1' && q.type === 'comments');
+      const row = await c.message(
+        n,
+        q.type === 'comments' && (q.feed === '2' ? '2' : q.feed === '1'),
+      );
       if (c.sources?.some((f) => contains(f.attachment, n))) row.attachmentMatch = true;
       return row;
     }),
   );
+  if (q.type === 'comments' && q.feed === '2' && q.docket) {
+    const cursor = q.cursor?.split(',') || ['-', '-'];
+    for (const hit of hits.slice(0, 25)) cursor[hit.c.isExtra ? 1 : 0] = String(hit.n);
+    return { rows, total, next: rows.length === 25 ? cursor.join(',') : null };
+  }
   return { rows, total, pages: Math.min(20, Math.ceil(total / 25)) };
 }
 
@@ -361,6 +407,7 @@ export async function records(request, env, ctx) {
   if (cached) return cached;
   try {
     const read = storage(env);
+    if (q.feed === '2' && q.type === 'comments') read('live-attachments.gz').catch(() => {});
     const data = await searchMirror(read, q);
     if (!data) return response({ error: 'Record not found' }, 404);
     if (q.type === 'comments' && q.id) {

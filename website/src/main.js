@@ -1,3 +1,4 @@
+import { continueDocket } from './lib/batches.js';
 import { bindDockets } from './lib/workspace.js';
 import { copyStrip, bindCopies } from './lib/copies.js';
 import { bindMessages } from './lib/channel.js';
@@ -500,14 +501,15 @@ function renderChannel(p, chips) {
   };
   bindDockets(root, docket, { records, agency, date, link, official: OFFICIAL });
 }
-function messages(rows, p) {
-  let previous;
+function dayLabel(r, p) {
+  return r.latestDay && p.sort !== 'old'
+    ? date(r.latestDay + 'T12:00:00Z')
+    : date(r.postedDate) || 'Date unavailable';
+}
+function messages(rows, p, previous) {
   return rows
     .map((r) => {
-      const posted =
-        r.latestDay && p.sort !== 'old'
-          ? date(r.latestDay + 'T12:00:00Z')
-          : date(r.postedDate) || 'Date unavailable';
+      const posted = dayLabel(r, p);
       const divider =
         previous === posted ? '' : `<div class="day-divider"><time>${posted}</time></div>`;
       previous = posted;
@@ -549,11 +551,13 @@ function list(data, p) {
   return `<div class="result-head"><h2>${count} ${switchView}</h2><label>Sort by
     <select id="sort">${options([['new', grouped ? 'Latest activity' : 'Newest first'], ['old', 'Oldest first'], ...(p.type === 'documents' ? [['due', 'Comments due']] : [])], p.sort)}</select></label></div>
     ${p.type === 'comments' ? messages(data.rows, p) : data.rows.map((r) => card(p.type, r, p)).join('')}
-    ${data.pages > 1 ? `<nav class="pages" aria-label="Result pages">${page > 1 ? pager(page - 1, icon(ChevronLeft)) : ''}${pages.map((n) => pager(n, n)).join('')}${page < data.pages ? pager(page + 1, icon(ChevronRight)) : ''}</nav>` : ''}
-    ${data.total > 500 ? '<p class="muted">Showing up to 500 results. Narrow your search to see more specific matches.</p>' : ''}`;
+    ${!(p.docket && p.type === 'comments') && data.pages > 1 ? `<nav class="pages" aria-label="Result pages">${page > 1 ? pager(page - 1, icon(ChevronLeft)) : ''}${pages.map((n) => pager(n, n)).join('')}${page < data.pages ? pager(page + 1, icon(ChevronRight)) : ''}</nav>` : ''}
+    ${!(p.docket && p.type === 'comments') && data.total > 500 ? '<p class="muted">Showing up to 500 results. Narrow your search to see more specific matches.</p>' : ''}`;
 }
 async function results(p) {
   p.type = Object.hasOwn(kinds, p.type) ? p.type : 'documents';
+  const continuous = p.type === 'comments' && !!p.docket;
+  if (continuous) delete p.page;
   const chips = Object.entries({
     agency: 'Agency',
     scope: 'Search in',
@@ -590,18 +594,20 @@ async function results(p) {
       !p.after &&
       !p.before &&
       !p.agency;
-    const data =
-      p.type === 'comments'
-        ? await records({ ...p, group: group ? 1 : null, feed: 1 }).catch((error) => {
-            if (error.name === 'AbortError') throw error;
-            return records(p);
-          })
-        : await records(p);
+    const request = { ...p, group: group ? 1 : null, feed: continuous ? 2 : 1 };
+    let data;
+    try {
+      data = await records(p.type === 'comments' ? request : p);
+    } catch (error) {
+      if (!group || error.name === 'AbortError') throw error;
+      request.group = null;
+      data = await records(request);
+    }
     if (!target.isConnected) return;
     target.innerHTML = list(data, p);
     if (data.submissions > data.total) bindCopies(target, records, p.docket, date);
-    if (p.type === 'comments')
-      bindMessages(target.closest('.workspace'), p, {
+    if (p.type === 'comments') {
+      const append = bindMessages(target.closest('.workspace'), p, {
         rows: data.rows,
         date,
         records,
@@ -610,6 +616,25 @@ async function results(p) {
         official: OFFICIAL,
         signal,
       });
+      if (continuous && data.next) {
+        let previous = dayLabel(data.rows.at(-1), p);
+        continueDocket(
+          target,
+          data,
+          (cursor) => records({ ...request, cursor }),
+          (rows) => {
+            if (!target.isConnected) return;
+            const batch = document.createElement('div');
+            batch.className = 'message-batch';
+            batch.innerHTML = messages(rows, p, previous);
+            previous = dayLabel(rows.at(-1), p);
+            target.querySelector('.batch-end').before(batch);
+            append(batch, rows);
+          },
+          signal,
+        );
+      }
+    }
     target
       .querySelector('#sort')
       ?.addEventListener('change', (event) =>

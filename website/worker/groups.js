@@ -65,14 +65,15 @@ export async function groupHits(hits, collections, readIndex, q) {
     return { rows: [], total: 0 };
   }
   // Keep a thread in its most recent activity slot while crediting its earliest post.
-  const page = [...threads.values()].slice((q.page - 1) * 25, q.page * 25);
+  const offset = q.cursor ? Number(q.cursor.slice(1)) : (q.page - 1) * 25;
+  const page = [...threads.values()].slice(offset, offset + 25);
   let budget = 12;
   const rows = await Promise.all(
     page.map(async (thread) => {
       const first = thread[0];
       const count = Math.min(thread.length - 1, budget, 6);
       budget -= count;
-      const row = await first.c.message(first.n, q.feed === '1');
+      const row = await first.c.message(first.n, q.feed === '2' ? '2' : q.feed === '1');
       if (thread.length > 1) {
         row.copyCount = thread.length - 1;
         row.latestDay = thread.at(-1).date;
@@ -86,6 +87,7 @@ export async function groupHits(hits, collections, readIndex, q) {
   return {
     rows,
     total: threads.size,
+    next: q.feed === '2' && offset + 25 < threads.size ? 'g' + (offset + 25) : null,
     submissions: hits.length,
     pages: Math.min(20, Math.ceil(threads.size / 25)),
   };

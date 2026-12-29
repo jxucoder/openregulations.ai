@@ -718,3 +718,16 @@
     display: block;
   }
 }
+.batch-end {
+  display: flex;
+  gap: 12px;
+  justify-content: center;
+  align-items: center;
+  padding: 20px 0 30px;
+  font-size: 14px;
+  color: #52617a;
+}
+.message-batch {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 4400px;
+}

@@ -323,3 +323,25 @@ test('feed reads page bodies in shared blocks and keeps list-only queries light'
     meta.rows.map((r) => r.id),
   );
 });
+
+test('docket cursor traverses both indexes without omissions or duplicate messages', async () => {
+  for (const sort of ['new', 'old']) {
+    const { read } = fixture();
+    const run = (cursor) =>
+      searchMirror(
+        read,
+        parse(
+          'type=comments&feed=2&docket=EPA-1&sort=' + sort + (cursor ? '&cursor=' + cursor : ''),
+        ),
+      );
+    const page = await run();
+    assert.equal(page.rows.length, 25);
+    const next = await run(page.next);
+    assert.equal(next.rows.length, 8);
+    const ids = page.rows.concat(next.rows).map((r) => r.id);
+    assert.equal(new Set(ids).size, 33);
+    assert.equal(ids[0], sort === 'new' ? 'EPA-1' : 'EPA-32');
+    assert.equal(next.next, null);
+  }
+  assert.equal(parse('type=comments&feed=2&cursor=1,2'), undefined);
+});
