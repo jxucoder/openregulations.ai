@@ -418,7 +418,7 @@ function filters(p) {
     ${docs ? `<fieldset><legend>Comments due</legend><button type="button" data-upcoming>Upcoming deadlines</button>${field('dueFrom', 'From')}${field('dueTo', 'Through')}</fieldset>` : ''}
     <button class="btn">Apply filters</button><a href="${search({ q: p.q, type: p.type, docket: p.docket })}">Clear filters</a></form></details>`;
 }
-function channel(p, chips) {
+function renderChannel(p, chips) {
   const docket = p.docket;
   const name = docket || 'All comments';
   const comments = (id) => search({ type: 'comments', docket: id });
@@ -543,7 +543,7 @@ async function results(p) {
         `<a href="${search({ type: key, q: p.q, agency: p.agency, docket: key !== 'dockets' ? p.docket : '' })}" ${key === p.type ? 'aria-current="page"' : ''}>${icon(node)}${titles[key]}</a>`,
     )
     .join('');
-  if (p.type === 'comments') layout(channel(p, chips));
+  if (p.type === 'comments') renderChannel(p, chips);
   else
     layout(`<div class="results">${form(p)}<nav class="tabs" aria-label="Search records">${tabs}</nav>
     ${p.docket ? `<p>In docket <a href="${detail('dockets', p.docket)}">${e(p.docket)}</a> · <a href="${search({ type: p.type, q: p.q })}">Search all dockets</a></p>` : ''}
