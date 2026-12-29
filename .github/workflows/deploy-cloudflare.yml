@@ -20,7 +20,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
           cache: 'npm'
           cache-dependency-path: website/package-lock.json
       
@@ -32,9 +32,12 @@ jobs:
         working-directory: website
         env:
           VITE_WORKER_URL: https://openregulations-api.jxucoder.workers.dev
+          VITE_ENABLE_SIGN_IN: 'auto'
           VITE_SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           VITE_SUPABASE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
-        run: npm run build
+        run: |
+          node -e 'const key = process.env.VITE_SUPABASE_KEY; if (!key?.startsWith("sb_publishable_") && JSON.parse(Buffer.from(key.split(".")[1], "base64url")).role !== "anon") throw Error("Public Supabase key required")'
+          npm run build
 
       - name: Deploy Worker
         env:

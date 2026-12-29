@@ -9,7 +9,7 @@ const sections = [
   ['agencies', 'Agencies'],
 ];
 
-let trendingOrder = 'comments';
+
 
 export function channels() {
   const sort = `<label class="trending-sort">Sort by
@@ -140,16 +140,19 @@ function bindSearch(root, list, current, records) {
   };
 }
 
-export function bindDockets(root, id, { records, agency, date, link, official, saved, signal }) {
+export function bindDockets(root, id, { records, agency, date, link, official, saved, signal, preference, saveLayout }) {
   const list = root.querySelector('.docket-list');
   const heading = root.querySelector('.docket-summary');
   const dialog = root.querySelector('dialog');
   list.innerHTML = channels();
   bindSearch(root, list, id, records);
   const order = list.querySelector('.trending-sort select');
+  const stored = preference('trending');
+  let trendingOrder = ['comments', 'latest', 'title'].includes(stored) ? stored : 'comments';
   order.value = trendingOrder;
   order.onchange = () => {
     trendingOrder = order.value;
+    saveLayout('trending', trendingOrder);
     const group = order.closest('details');
     group.querySelectorAll(':scope > a, :scope > button, :scope > p').forEach(el => el.remove());
     delete group.dataset.offset;

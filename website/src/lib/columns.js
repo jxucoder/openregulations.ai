@@ -1,4 +1,3 @@
-const storageKey = 'openregulations.columns.v1';
 const minimum = [200, 280];
 const middle = 400;
 
@@ -9,10 +8,10 @@ export function widths(total, preferences) {
   return [sidebar, Math.round(Math.max(minimum[1], Math.min(right, total - sidebar - middle)))];
 }
 
-export function bindColumns(root, signal) {
+export function bindColumns(root, signal, { preference, saveLayout }) {
   let preferred = [];
   try {
-    const stored = JSON.parse(localStorage.getItem(storageKey));
+    const stored = preference('columns');
     if (Array.isArray(stored) && stored.length === 2 && stored.every(Number.isFinite))
       preferred = stored;
   } catch { /* Use defaults when storage is unavailable. */ }
@@ -31,10 +30,7 @@ export function bindColumns(root, signal) {
     });
   }
   function save() {
-    try {
-      if (preferred.length) localStorage.setItem(storageKey, JSON.stringify(preferred));
-      else localStorage.removeItem(storageKey);
-    } catch { /* Resizing still works without storage. */ }
+    saveLayout('columns', preferred.slice());
   }
   root.addEventListener('reset-columns', () => {
     preferred = [];

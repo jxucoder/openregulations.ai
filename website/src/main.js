@@ -1,6 +1,6 @@
 import { bindProfile, defaults, profile } from './lib/profile.js';
 import { publicText } from './lib/publicNames.js';
-import { accountButton, accountRecords, accountStatus, saveRecord, signedIn, startAccount } from './lib/account.js';
+import { accountButton, accountRecords, accountStatus, saveRecord, signedIn, startAccount, preference, saveLayout } from './lib/account.js';
 import { bindColumns } from './lib/columns.js';
 import { continueDocket } from './lib/batches.js';
 import { bindDockets } from './lib/workspace.js';
@@ -324,6 +324,7 @@ function bindNotes(target, r) {
   const form = target.querySelector('.note-form');
   const status = form.querySelector('[role=status]');
   form.oninput = () => {
+    form.dataset.dirty = 'true';
     status.textContent = 'Unsaved changes';
   };
   form.onsubmit = async (event) => {
@@ -349,6 +350,7 @@ function bindNotes(target, r) {
     button.title = 'Remove saved record';
     button.setAttribute('aria-label', button.title);
     }
+    delete form.dataset.dirty;
     status.innerHTML = note
       ? 'Saved in <a href="/saved">Saved records</a>'
       : 'Note cleared. Bookmark kept.';
@@ -492,7 +494,7 @@ function renderChannel(p, chips) {
     <dialog class="docket-dialog" aria-label="Docket information"><form method="dialog"><button aria-label="Close">${icon(X)}</button></form><div class="docket-body">${loading}</div></dialog>
     </div></main>`;
   const root = main.querySelector('.workspace');
-  bindColumns(root, signal);
+  bindColumns(root, signal, { preference, saveLayout });
   bindProfile(root, signal, next => {
     const message = new URLSearchParams(location.search).get('message');
     go(search({ ...p, ...next, page: null, expanded: null, message }));
@@ -513,7 +515,7 @@ function renderChannel(p, chips) {
     toggle.setAttribute('aria-expanded', String(!panel.hidden));
     root.querySelector('.conversation').scrollTop = 0;
   };
-  bindDockets(root, docket, { records, agency, date, link, official: OFFICIAL, saved, signal });
+  bindDockets(root, docket, { records, agency, date, link, official: OFFICIAL, saved, signal, preference, saveLayout });
 }
 function dayLabel(r, p) {
   return r.latestDay && p.sort !== 'old'

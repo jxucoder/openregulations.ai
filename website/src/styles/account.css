@@ -126,3 +126,6 @@ button.account-button,
     gap: 8px;
   }
 }
+
+#profile-options .account-button[hidden], .account-button[hidden] { display: none; }
+#profile-options .account-button { background: transparent; }
