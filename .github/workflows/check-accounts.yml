@@ -1,0 +1,32 @@
+name: Check hosted account configuration
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  readiness:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check Google sign-in and database schema without reading user data
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+          SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+        run: |
+          node --input-type=module <<'JS'
+          const { SUPABASE_URL, PUBLISHABLE_KEY, SERVICE_KEY } = process.env;
+          const request = (path, apikey) => fetch(new URL(path, SUPABASE_URL), {
+            redirect: 'error',
+            headers: {apikey, ...(apikey.startsWith('ey') ? { Authorization: 'Bearer ' + apikey } : {})},
+          });
+          const auth = await request('/auth/v1/settings', PUBLISHABLE_KEY);
+          if (!auth.ok) throw Error('Auth settings unavailable ' + auth.status);
+          const settings = await auth.json();
+          console.log('Google enabled', settings.external.google, 'signup disabled', settings.disable_signup);
+          for (const table of ['saved_records', 'user_settings']) {
+            const path = '/rest/v1/' + table + '?select=user_id&limit=0';
+            const service = await request(path, SERVICE_KEY);
+            const guest = await request(path, PUBLISHABLE_KEY);
+            console.log(table, 'service status', service.status, 'guest status', guest.status);
+          }
+          JS
