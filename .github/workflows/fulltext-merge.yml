@@ -1,0 +1,29 @@
+name: Merge full text
+on:
+  workflow_dispatch:
+    inputs:
+      stamp:
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  merge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix:
+        part: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: g++ -O3 -std=c++17 src/jobs/fts/merge.cpp -o /tmp/merge
+      - env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          STAMP: ${{ inputs.stamp }}
+          PART: ${{ matrix.part }}
+          MERGER: /tmp/merge
+        run: uv run --frozen --with duckdb==2.0.1 --with zstandard python -u -m src.jobs.fulltext_merge

@@ -12,7 +12,7 @@ import duckdb
 import zstandard as zstd
 
 from src.db import get_client
-from src.jobs.derived import ROOT, download, restore, save
+from src.jobs.derived import ROOT, SHARDS, restore, save
 from src.jobs.history import put, retry, storage
 from src.jobs.search_index import batches, encode
 
@@ -127,4 +127,14 @@ def split(bucket, stamp, source):
 
 
 if __name__ == "__main__":
-    split(storage(get_client().client), os.environ["STAMP"], os.environ["SOURCE"])
+    bucket = storage(get_client().client)
+    stamp = os.environ["STAMP"]
+    if os.environ["SOURCE"] == "status":
+        for shard in range(SHARDS):
+            names = [item["name"] for item in bucket.list(f"{ROOT}/{stamp}/{shard}")]
+            count = sum(name.startswith("batch-") for name in names)
+            print("Shard", shard, "completed batches", count, "done", "complete.json" in names)
+        meta = json.loads(bucket.download("search/base.json"))["comments"]
+        print("Postings ready", [item["name"] for item in bucket.list(base_path(meta, stamp) + "/split")])
+    else:
+        split(bucket, stamp, os.environ["SOURCE"])
