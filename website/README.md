@@ -15,7 +15,7 @@ The frontend defaults to the production read-only Worker. Set `VITE_WORKER_URL` 
 
 ## Sources and limits
 
-- The public portal uses the read-only Worker route `GET /records`. Homepage lists, search, and details come from our private Supabase mirror. The agency directory is a local reference file. Official links open the original record or comment form.
+- The public portal uses the read-only Worker route `GET /records`. Homepage lists, search, and details come from our private Supabase mirror. Comment detail pages use a separate Supabase file index generated from the Mirrulations inventory. Links open the corresponding Mirrulations files. File contents are not indexed. The agency directory is a local reference file. Official links open the original record or comment form.
 - Search matches exact record IDs and all supplied words in indexed fields (titles, agency codes, organizations, docket RINs, and Federal Register numbers). Comment bodies and docket abstracts load on detail pages. The interface exposes up to 20 pages of 25 matches. Document pages link to comments across their parent docket.
 - The Capitol background is an AI-generated illustration. This project is independent of the U.S. government.
 

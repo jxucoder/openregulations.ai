@@ -50,13 +50,13 @@ function fixture() {
         (terms[key] ||= []).push(n);
       if (due) (calendar[due] ||= []).push(n);
       texts.push(text);
-      return [id, title, day, 'EPA-1', withdrawn, n];
+      return [id, title, day, 'EPA-1', withdrawn, 'EPA', n];
     });
     if (items.length >= 32) {
       terms.aepa = { n: items.length, ptr: block(Buffer.alloc(items.length / 8, 255)) };
     }
     return {
-      fields: ['id', 'title', 'postedDate', 'docketId', 'withdrawn'],
+      fields: ['id', 'title', 'postedDate', 'docketId', 'withdrawn', 'agencyId'],
       prefix: 'search/' + name,
       count: items.length,
       ids: directory(ids),
@@ -117,6 +117,23 @@ test('loads details only from private Supabase ranges and fails closed on storag
     globalThis.caches = original;
   });
   globalThis.caches = { default: { match: () => null, put: async () => {} } };
+  const path = 'raw-data/EPA/EPA-1/binary-EPA-1/comments_attachments/EPA-1_attachment_';
+  const block = Buffer.from(
+    JSON.stringify({
+      'EPA-1': [
+        [path + '1.pdf', 101],
+        [path + '3.docx', 200],
+        ['https://example.com', 100],
+        [path + '5.pdf', 0],
+      ],
+    }),
+  );
+  files.set('attachments/0', block);
+  const manifest = {
+    prefix: 'search/attachments',
+    ids: [['EPA-1', [0, 0, gzipSync(block).length]]],
+  };
+  let attachmentError = false;
   let fail = false;
   const calls = [];
   t.mock.method(globalThis, 'fetch', async (url, options) => {
@@ -124,6 +141,10 @@ test('loads details only from private Supabase ranges and fails closed on storag
     if (fail) return new Response(null, { status: 500 });
     assert.equal(options.headers.apikey, 'server-only');
     if (url === root + 'live-comments.gz') return new Response(gzipSync(JSON.stringify(base)));
+    if (url === root + 'live-attachments.gz')
+      return attachmentError
+        ? new Response(null, { status: 503 })
+        : new Response(gzipSync(JSON.stringify(manifest)));
     assert.match(options.headers.Range, /^bytes=0-\d+$/);
     return new Response(gzipSync(files.get(url.slice(root.length))), { status: 206 });
   });
@@ -136,6 +157,15 @@ test('loads details only from private Supabase ranges and fails closed on storag
   const detail = await (await run()).json();
   assert.equal(detail.comment, 'Updated text');
   assert.ok(!JSON.stringify(detail).includes('server-only'));
+  assert.deepEqual(
+    detail.files.map((f) => f.title),
+    ['Attachment 1', 'Attachment 3'],
+  );
+  assert.equal(detail.files[0].url, 'https://mirrulations.s3.amazonaws.com/' + path + '1.pdf');
+  attachmentError = true;
+  const fallback = await (await run()).json();
+  assert.equal(fallback.comment, 'Updated text');
+  assert.equal(fallback.attachmentsUnavailable, true);
   fail = true;
   assert.equal((await run()).status, 503);
   assert.ok(calls.every((url) => url.startsWith(root)));

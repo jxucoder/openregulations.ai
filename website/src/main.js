@@ -345,9 +345,23 @@ async function record(type, id) {
     const description = r.comment || r.docAbstract || r.dkAbstract;
     const parent = type === 'comments' ? r.commentOnDocumentId : null;
     const body = description ? `<p class="prose-text">${e(description)}</p>` : '';
-    const files = (r.files || []).filter((f) =>
-      f.url.startsWith('https://downloads.regulations.gov/'),
+    const files = (r.files || []).filter(
+      (f) =>
+        f.url.startsWith('https://downloads.regulations.gov/') ||
+        f.url.startsWith('https://mirrulations.s3.amazonaws.com/raw-data/'),
     );
+    const hasReference = /\battach(?:ed|ments?)?\b/i.test(r.comment || '');
+    const fileList = files
+      .map((f) => {
+        const size = f.size
+          ? ' · ' +
+            (f.size >= 1048576
+              ? (f.size / 1048576).toFixed(1) + ' MB'
+              : Math.ceil(f.size / 1024) + ' KB')
+          : '';
+        return `<div class="file">${link(f.url, (f.title || 'Download file') + ' (' + (f.format || 'file').toUpperCase() + size + ')')}</div>`;
+      })
+      .join('');
     target.innerHTML = `<div class="line"><span class="type">${e(r.docketType || (doc ? r.documentType : label) || label)}</span>${mark(type, id)}</div>
       ${heading(r.title || r.id)}<div class="agency">${e(agency(r.agencyId))}</div>
       <div class="columns detail"><section>
@@ -355,8 +369,8 @@ async function record(type, id) {
       ${parent ? `<a class="parent" href="${detail('documents', parent)}">View the document this comment addresses ${icon(ArrowRight)}</a>` : ''}
       ${doc && r.openForComment ? `<div class="supportbox"><b>Open for comment${r.commentEndDate ? ' until ' + date(r.commentEndDate) : ''}</b><a class="btn" href="${OFFICIAL}/commenton/${encodeURIComponent(id)}" target="_blank" rel="noreferrer">Comment on Regulations.gov ${icon(ArrowUpRight)}</a></div>` : ''}
       ${body}
-      ${files.length ? `<h2 class="section-title">${icon(Download)}Files</h2>${files.map((f) => `<div class="file">${link(f.url, (f.title || 'Download file') + ' (' + (f.format || 'file').toUpperCase() + ')')}</div>`).join('')}` : ''}
-      ${!description && !files.length && !docket ? `<p class="file">${link(original, 'Read the complete record on Regulations.gov')}</p>` : ''}
+      ${files.length ? `<h2 class="section-title">${icon(Download)}${doc ? 'Files' : 'Attachments (' + files.length + ')'}</h2>${fileList}` : ''}
+      ${!files.length && !docket && (hasReference || r.attachmentsUnavailable || !description) ? `<p class="file">${link(original, hasReference || r.attachmentsUnavailable ? 'Check Regulations.gov for attachments' : 'Read the complete record on Regulations.gov')}</p>` : ''}
       ${doc && r.docketId ? `<a class="parent" href="${search({ type: 'comments', docket: r.docketId })}">${icon(MessageSquare)} Browse comments in this docket</a>` : ''}
       ${docket ? `<nav class="tabs"><a aria-current="page" href="${search({ type: 'documents', docket: id })}">Documents</a><a href="${search({ type: 'comments', docket: id })}">Comments ${icon(ArrowRight)}</a></nav><div id="related">${loading}</div>` : ''}
       </section><aside class="facts"><h2>${label} details</h2><dl>${info.map(([k, v]) => `<dt>${e(k)}</dt><dd>${e(v)}</dd>`).join('')}</dl>${link(original, 'View original record')}</aside></div>`;
@@ -399,7 +413,7 @@ function simple(path) {
       <p>${link(OFFICIAL + '/commenting-guidance', 'Official commenting guidance')} · ${link(OFFICIAL + '/support', 'Regulations.gov help desk')}</p>`;
   } else if (path === '/about') {
     view = `${heading('About OpenRegulations.ai')}<p>This independent site helps you find federal rulemaking documents, dockets, and public comments. OpenRegulations.ai is unaffiliated with the U.S. government.</p>
-      <h2>Where records come from</h2><p>Search and record details use our own archive of public data from Mirrulations and Spicy Regs. Search by record ID or words in a title. Comment searches also include organization names. Comment text is available on individual records when provided. We check for changes twice a day. New dockets can take longer to appear in the mirror.</p>
+      <h2>Where records come from</h2><p>Search and record details use our own archive of public data from Mirrulations and Spicy Regs. Search by record ID or words in a title. Comment searches also include organization names. Comment pages link to files listed in the Mirrulations inventory. Attachment contents are not included in keyword searches. We check for changes twice a day. New dockets can take longer to appear in the mirror.</p>
       <p>Featured proposals are recent proposed rules with open comment periods. Dates are displayed in U.S. Eastern time. Check the original agency notice for current deadlines.</p>
       <p>${link('https://github.com/jxucoder/openregulations.ai', 'Source code')}</p>`;
   } else view = heading('Page not found') + '<a href="/">Back to home</a>';

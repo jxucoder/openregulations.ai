@@ -276,16 +276,47 @@ export async function searchMirror(read, q) {
   return { rows, total, pages: Math.min(20, Math.ceil(total / 25)) };
 }
 
+async function commentFiles(read, record) {
+  const { id, docketId, agencyId } = record;
+  if (record.withdrawn || !docketId || !agencyId || (!record.title && !record.comment)) return [];
+  const meta = await read('live-attachments.gz');
+  const entries = await collection(read, meta).id(id);
+  const path = `raw-data/${agencyId}/${docketId}/binary-${docketId}/comments_attachments/${id}_attachment_`;
+  const files = [];
+  for (const [key, size] of entries || []) {
+    if (!key.startsWith(path)) continue;
+    const match = /^(\d+)\.([a-z0-9]+)$/i.exec(key.slice(path.length));
+    if (!match || size <= 0) continue;
+    files.push({
+      url:
+        'https://mirrulations.s3.amazonaws.com/' + key.split('/').map(encodeURIComponent).join('/'),
+      title: 'Attachment ' + match[1],
+      format: match[2],
+      size,
+    });
+  }
+  return files;
+}
+
 export async function records(request, env, ctx) {
   const url = new URL(request.url);
   const q = buildQuery(url.searchParams);
   if (!q) return response({ error: 'Invalid filters' }, 400);
-  const key = new Request(url.origin + '/mirror-v1' + url.search);
+  const key = new Request(url.origin + '/mirror-v2' + url.search);
   const cached = await caches.default.match(key);
   if (cached) return cached;
   try {
-    const data = await searchMirror(storage(env), q);
+    const read = storage(env);
+    const data = await searchMirror(read, q);
     if (!data) return response({ error: 'Record not found' }, 404);
+    if (q.type === 'comments' && q.id) {
+      try {
+        data.files = await commentFiles(read, data);
+      } catch {
+        // A file index outage must not hide the comment itself.
+        return response({ ...data, attachmentsUnavailable: true });
+      }
+    }
     const result = response(data);
     ctx.waitUntil(caches.default.put(key, result.clone()));
     return result;
