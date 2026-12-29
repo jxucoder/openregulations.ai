@@ -28,6 +28,7 @@ import {
   createElement,
 } from 'lucide';
 import { esc as e, fmtNum as num } from './lib/format';
+import { highlight, readable, notesCSV } from './lib/reading.js';
 import agencies from './lib/agencies.json';
 
 const API = import.meta.env.VITE_WORKER_URL || 'https://openregulations-api.jxucoder.workers.dev';
@@ -216,15 +217,108 @@ const failure = (msg) =>
 const heading = (text) => `<h1>${e(text)}</h1>`;
 const crumbs = (label = 'Search') =>
   `<div class="crumb"><a href="/">Home</a>${icon(ChevronRight, 15)}${label}</div>`;
-function card(type, r) {
-  const url = detail(type, r.id);
+function passages(id, p, inline = false) {
+  if (!p.q || p.q.toLowerCase() === id.toLowerCase() || !/[\p{L}\p{N}]/u.test(p.q)) return '';
+  return `<details class="passage-view" data-preview="${e(id)}" data-query="${e(p.q)}" data-scope="${e(p.scope)}" ${inline ? '' : 'open'}>
+    <summary>${inline ? 'Preview matches' : 'Matches for “' + e(p.q) + '”'}</summary>
+    <div aria-live="polite" class="passage-list"></div></details>`;
+}
+async function showPassages(panel) {
+  if (!panel.open || panel.dataset.loaded) return;
+  panel.dataset.loaded = 'true';
+  const { preview: id, query: q, scope } = panel.dataset;
+  const target = panel.querySelector('.passage-list');
+  target.textContent = 'Finding passages…';
+  try {
+    const data = await records({ type: 'comments', id, preview: 1, q, scope });
+    if (!panel.isConnected) return;
+    target.innerHTML =
+      (data.passages || [])
+        .map((s) => {
+          const source =
+            s.file && s.url?.startsWith('https://mirrulations.s3.amazonaws.com/raw-data/')
+              ? link(
+                  s.url + (s.page ? '#page=' + s.page : ''),
+                  s.file + (s.page ? ' · Page ' + s.page : ''),
+                )
+              : 'Comment text';
+          return `<div class="passage"><div>${source}</div><p>${highlight(readable(s.text), q)}</p></div>`;
+        })
+        .join('') || 'No passage available. Check the title, organization, or original files.';
+    if (data.passages?.some((s) => s.file))
+      target.insertAdjacentHTML(
+        'beforeend',
+        '<small>Selected excerpts from Mirrulations. Check the PDF for context and page numbering.</small>',
+      );
+  } catch {
+    if (panel.isConnected) {
+      target.textContent = 'Could not load excerpts. Reopen to retry.';
+      delete panel.dataset.loaded;
+    }
+  }
+}
+document.addEventListener(
+  'toggle',
+  (event) => {
+    if (event.target.matches?.('[data-preview]')) showPassages(event.target);
+  },
+  true,
+);
+
+function noteForm(id) {
+  const note = saved()[detail('comments', id)]?.note || '';
+  return `<form class="note-form">
+    <label for="note">My notes</label>
+    <textarea id="note" name="note" rows="3" maxlength="10000" placeholder="What matters in this comment?">${e(note)}</textarea>
+    <div><button type="submit" class="btn">Save note</button><span role="status">Saved in this browser only</span></div>
+  </form>`;
+}
+function bindNotes(target, r) {
+  const form = target.querySelector('.note-form');
+  const status = form.querySelector('[role=status]');
+  form.oninput = () => {
+    status.textContent = 'Unsaved changes';
+  };
+  form.onsubmit = (event) => {
+    event.preventDefault();
+    const note = form.elements.note.value.trim();
+    const key = detail('comments', r.id);
+    const items = saved();
+    if (!items[key] && !note) {
+      status.textContent = 'Enter a note first.';
+      return;
+    }
+    const { id, docketId, title, agencyId, postedDate } = r;
+    items[key] = { id, docketId, title: title || id, agencyId, postedDate, type: 'comments', note };
+    try {
+      localStorage.setItem(savedKey, JSON.stringify(items));
+    } catch {
+      status.textContent = 'Could not save on this device.';
+      return;
+    }
+    const button = target.querySelector('[data-save]');
+    button.setAttribute('aria-pressed', 'true');
+    button.title = 'Remove saved record';
+    button.setAttribute('aria-label', button.title);
+    status.innerHTML = note
+      ? 'Saved in <a href="/saved">Saved records</a>'
+      : 'Note cleared. Bookmark kept.';
+  };
+}
+
+function card(type, r, context = {}) {
+  const comment = type === 'comments';
+  const url = detail(type, r.id) + (comment && context.type ? '?' + query(context) : '');
   const posted = date(r.postedDate || r.lastModifiedDate || r.modifyDate);
   return `<article class="record"><div class="line"><span class="type">${e(r.docketType || (type === 'comments' ? 'Public comment' : r.documentType) || singular(type))}</span>
     ${r.openForComment && type === 'documents' ? '<b class="open">Open for comment</b>' : ''}${mark(type, r.id)}</div>
-    <h3><a href="${url}">${e(r.title || r.id)}</a></h3>
+    <h3><a href="${e(url)}">${highlight(readable(r.title || r.id), context.q)}</a></h3>
     ${r.agencyId ? `<div class="agency">${e(agency(r.agencyId))}</div>` : ''}
     <div class="meta">${r.attachmentMatch ? `<span class="attachment-match">${icon(Paperclip, 14)}Match in attachment</span>` : ''}<span>${e(r.id)}</span>${posted ? `<span>${type === 'dockets' ? 'Updated' : 'Posted'} ${posted}</span>` : ''}
-    ${r.commentEndDate ? `<span>Comments due ${date(r.commentEndDate)}</span>` : ''}</div></article>`;
+    ${r.commentEndDate ? `<span>Comments due ${date(r.commentEndDate)}</span>` : ''}</div>
+    ${comment ? passages(r.id, context, true) : ''}
+    ${r.note ? `<p class="saved-note">${e(r.note)}</p>` : ''}
+    </article>`;
 }
 function options(items, selected) {
   return items
@@ -286,7 +380,7 @@ function list(data, p) {
     `<a href="${search({ ...p, page: n })}" ${n === page ? 'aria-current="page"' : ''}>${label}</a>`;
   return `<div class="result-head"><h2>${num(data.total)} ${data.total === 1 ? 'result' : 'results'}</h2><label>Sort by
     <select id="sort">${options([['new', 'Newest first'], ['old', 'Oldest first'], ...(p.type === 'documents' ? [['due', 'Comments due']] : [])], p.sort)}</select></label></div>
-    ${data.rows.map((r) => card(p.type, r)).join('')}
+    ${data.rows.map((r) => card(p.type, r, p)).join('')}
     ${data.pages > 1 ? `<nav class="pages" aria-label="Result pages">${page > 1 ? pager(page - 1, icon(ChevronLeft)) : ''}${pages.map((n) => pager(n, n)).join('')}${page < data.pages ? pager(page + 1, icon(ChevronRight)) : ''}</nav>` : ''}
     ${data.total > 500 ? '<p class="muted">Showing up to 500 results. Narrow your search to see more specific matches.</p>' : ''}`;
 }
@@ -330,13 +424,15 @@ async function results(p) {
   }
 }
 
-async function record(type, id) {
+async function record(type, id, context) {
+  const comment = type === 'comments';
+  const fromSearch = comment && context.type === 'comments';
   const docket = type === 'dockets',
     doc = type === 'documents';
   const label = titles[type].slice(0, -1);
   const original = OFFICIAL + detail(type, id);
   layout(
-    `${crumbs(`<a href="${search({ type })}">${titles[type]}</a> ${icon(ChevronRight, 15)} ${e(id)}`)}<div id="record">${loading}</div>`,
+    `${crumbs(`<a href="${e(fromSearch ? search(context) : search({ type }))}">${fromSearch ? 'Back to results' : titles[type]}</a> ${icon(ChevronRight, 15)} ${e(id)}`)}<div id="record">${loading}</div>`,
   );
   const target = document.querySelector('#record');
   try {
@@ -358,7 +454,9 @@ async function record(type, id) {
     ].filter(([, v]) => v);
     const description = r.comment || r.docAbstract || r.dkAbstract;
     const parent = type === 'comments' ? r.commentOnDocumentId : null;
-    const body = description ? `<p class="prose-text">${e(description)}</p>` : '';
+    const body = description
+      ? `<p class="prose-text">${highlight(readable(description), comment && context.scope !== 'attachments' ? context.q : '')}</p>`
+      : '';
     const files = (r.files || []).filter(
       (f) =>
         f.url.startsWith('https://downloads.regulations.gov/') ||
@@ -382,12 +480,17 @@ async function record(type, id) {
       ${!docket && r.docketId ? `<a class="parent" href="${detail('dockets', r.docketId)}">${icon(FolderOpen)} View docket ${e(r.docketId)}</a>` : ''}
       ${parent ? `<a class="parent" href="${detail('documents', parent)}">View the document this comment addresses ${icon(ArrowRight)}</a>` : ''}
       ${doc && r.openForComment ? `<div class="supportbox"><b>Open for comment${r.commentEndDate ? ' until ' + date(r.commentEndDate) : ''}</b><a class="btn" href="${OFFICIAL}/commenton/${encodeURIComponent(id)}" target="_blank" rel="noreferrer">Comment on Regulations.gov ${icon(ArrowUpRight)}</a></div>` : ''}
+      ${comment ? passages(id, context) : ''}
       ${body}
       ${files.length ? `<h2 class="section-title">${icon(Download)}${doc ? 'Files' : 'Attachments (' + files.length + ')'}</h2>${fileList}` : ''}
       ${!files.length && !docket && (hasReference || r.attachmentsUnavailable || !description) ? `<p class="file">${link(original, hasReference || r.attachmentsUnavailable ? 'Check Regulations.gov for attachments' : 'Read the complete record on Regulations.gov')}</p>` : ''}
       ${doc && r.docketId ? `<a class="parent" href="${search({ type: 'comments', docket: r.docketId })}">${icon(MessageSquare)} Browse comments in this docket</a>` : ''}
       ${docket ? `<nav class="tabs"><a aria-current="page" href="${search({ type: 'documents', docket: id })}">Documents</a><a href="${search({ type: 'comments', docket: id })}">Comments ${icon(ArrowRight)}</a></nav><div id="related">${loading}</div>` : ''}
+      ${comment && !r.withdrawn ? noteForm(id) : ''}
       </section><aside class="facts"><h2>${label} details</h2><dl>${info.map(([k, v]) => `<dt>${e(k)}</dt><dd>${e(v)}</dd>`).join('')}</dl>${link(original, 'View original record')}</aside></div>`;
+    if (comment && !r.withdrawn) bindNotes(target, r);
+    const panel = target.querySelector('[data-preview]');
+    if (panel) showPassages(panel);
     if (docket) {
       const related = target.querySelector('#related');
       const params = { type: 'documents', docket: id };
@@ -410,7 +513,10 @@ function simple(path) {
     const items = Object.values(saved()).reverse();
     view =
       heading('Saved records') +
-      '<p>Bookmarks are stored in this browser.</p>' +
+      '<p>Bookmarks and notes are stored in this browser.</p>' +
+      (items.some((i) => i.note)
+        ? `<button class="btn" id="export-notes">${icon(Download, 16)}Export notes as CSV</button>`
+        : '') +
       (items.map((item) => card(item.type, item)).join('') ||
         '<p>Use the bookmark on any record to save it here.</p><a href="/search">Browse records →</a>');
   } else if (path === '/agencies') {
@@ -427,11 +533,21 @@ function simple(path) {
       <p>${link(OFFICIAL + '/commenting-guidance', 'Official commenting guidance')} · ${link(OFFICIAL + '/support', 'Regulations.gov help desk')}</p>`;
   } else if (path === '/about') {
     view = `${heading('About OpenRegulations.ai')}<p>This independent site helps you find federal rulemaking documents, dockets, and public comments. OpenRegulations.ai is unaffiliated with the U.S. government.</p>
-      <h2>Where records come from</h2><p>Search and record details use our own archive of public data from ${link('https://registry.opendata.aws/mirrulations/', 'Mirrulations')} and Spicy Regs. Search by record ID or words in a title. Comment searches include organization names, comment text, and available attachment text. Each search word must occur somewhere in the same submission. Comment pages link to files listed in the Mirrulations inventory. Scanned pages and files without extracted text may be missing from search results. We check for changes twice a day. New dockets can take longer to appear in the mirror.</p>
+      <h2>Where records come from</h2><p>Search and record details use our own archive of public data from ${link('https://registry.opendata.aws/mirrulations/', 'Mirrulations')} and Spicy Regs. Search by record ID or words in a title. Comment searches include organization names, comment text, and available attachment text. Each search word must occur somewhere in the same submission. Comment pages link to files listed in the Mirrulations inventory. To preview a match, our server reads a limited portion of the public text for up to ten PDFs. It sends file identifiers to Mirrulations and keeps your query on OpenRegulations. Scanned pages and files without extracted text may be missing from search results. We check for changes twice a day. New dockets can take longer to appear in the mirror.</p>
       <p>Featured proposals are recent proposed rules with open comment periods. Dates are displayed in U.S. Eastern time. Check the original agency notice for current deadlines.</p>
       <p>${link('https://github.com/jxucoder/openregulations.ai', 'Source code')}</p>`;
   } else view = heading('Page not found') + '<a href="/">Back to home</a>';
   layout(`<div class="simple">${crumbs('OpenRegulations.ai')}${view}</div>`);
+  document.querySelector('#export-notes')?.addEventListener('click', () => {
+    const csv = notesCSV(Object.values(saved()).reverse());
+    const anchor = document.createElement('a');
+    anchor.href = URL.createObjectURL(
+      new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8' }),
+    );
+    anchor.download = 'openregulations-notes.csv';
+    anchor.click();
+    setTimeout(() => URL.revokeObjectURL(anchor.href), 30000);
+  });
   document.querySelector('#findAgency')?.addEventListener('input', (event) => {
     let count = 0;
     for (const a of document.querySelectorAll('.directory a')) {
@@ -470,7 +586,7 @@ function render() {
   else if (path === '/search' || Object.hasOwn(kinds, path.substring(1))) {
     document.title = 'Search · OpenRegulations.ai';
     results(path === '/search' ? p : { ...p, type: path.substring(1) });
-  } else if (match) record(match[1] + 's', match[2]);
+  } else if (match) record(match[1] + 's', match[2], p);
   else simple(path);
 }
 function go(url) {
@@ -509,6 +625,8 @@ document.addEventListener('click', (event) => {
     const { type, save: id } = b.dataset;
     const items = saved(),
       key = detail(type, id);
+    if (items[key]?.note && !confirm('Remove this bookmark and its note from this browser?'))
+      return;
     if (items[key]) delete items[key];
     else
       items[key] = {
@@ -524,6 +642,10 @@ document.addEventListener('click', (event) => {
     }
     if (location.pathname === '/saved') render();
     else {
+      if (!items[key] && document.querySelector('.note-form')) {
+        document.querySelector('#note').value = '';
+        document.querySelector('.note-form [role=status]').textContent = 'Removed from Saved';
+      }
       b.setAttribute('aria-pressed', String(!!items[key]));
       b.title = items[key] ? 'Remove saved record' : 'Save record';
       b.setAttribute('aria-label', b.title);

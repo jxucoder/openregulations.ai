@@ -1,3 +1,4 @@
+import { preview } from './passages.js';
 import { textFilters } from './fulltext.js';
 const idPattern = /^[\w][\w.-]{1,99}$/;
 const response = (body, status = 200) =>
@@ -25,6 +26,7 @@ export function buildQuery(params) {
     if (q[k] && !/^\d{4}-\d{2}-\d{2}$/.test(q[k])) return;
   q.q = (q.q || '').trim().slice(0, 200);
   q.words = [...new Set(q.q.toLowerCase().match(/[\p{L}\p{N}]+/gu) || [])];
+  if (q.preview && (q.preview !== '1' || q.type !== 'comments' || !q.id || !q.words.length)) return;
   if (q.words.length > 12 || q.on) return;
   return q;
 }
@@ -332,10 +334,10 @@ export async function records(request, env, ctx) {
         data.files = await commentFiles(read, data);
       } catch {
         // A file index outage must not hide the comment itself.
-        return response({ ...data, attachmentsUnavailable: true });
+        if (!q.preview) return response({ ...data, attachmentsUnavailable: true });
       }
     }
-    const result = response(data);
+    const result = response(q.preview ? await preview(data, q) : data);
     ctx.waitUntil(caches.default.put(key, result.clone()));
     return result;
   } catch (error) {

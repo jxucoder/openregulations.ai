@@ -28,3 +28,9 @@ The scheduled **Mirrulations Sync** job indexes incremental files every 12 hours
 Set `SUPABASE_URL` and `INDEX_STORAGE_KEY` as Worker secrets. The deployment uses the repository's Supabase service key for authenticated private object reads. Keep it out of client builds. Search does not require a Regulations.gov key.
 
 GitHub Actions runs the Cloudflare deployment on changes under `website/` on main. Deep links use Cloudflare Pages SPA routing.
+
+## Reading a match
+
+A result can request up to three short excerpts via `GET /records?type=comments&id=…&preview=1&q=…`. Full-text search uses the private index. For a PDF preview only, the Worker fetches up to 768 KiB per file from the public Mirrulations text mirror for the first ten PDFs. It never forwards the query, cookies or Supabase credentials. Page hints use PDFMiner form feeds when present. An unavailable excerpt does not mean a record failed to match.
+
+Notes live in the browser with saved records. CSV export includes user notes, record metadata, and original source links. Neither notes nor export contents are sent to the Worker.

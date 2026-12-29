@@ -209,3 +209,69 @@ test('unifies words across body and files, replaces stale attachment terms and m
     4,
   );
 });
+
+import { excerpts, preview } from './passages.js';
+import { readable, highlight, notesCSV } from '../src/lib/reading.js';
+
+test('context uses whole words, short windows and correct PDF page breaks', () => {
+  const text =
+    'unrelated waters\f' +
+    'context '.repeat(40) +
+    'Water supply' +
+    ' details'.repeat(50) +
+    '\fWATER';
+  const hits = excerpts(text, ['water'], true);
+  assert.deepEqual(
+    hits.map((s) => s.page),
+    [2, 3],
+  );
+  assert.ok(hits[0].text.includes('Water supply') && hits[0].text.length < 205);
+  assert.equal(excerpts(text, ['water'])[0].page, null);
+  assert.equal(excerpts(text, ['.*']).length, 0);
+  assert.equal(parse('type=comments&preview=1&q=water'), undefined);
+  assert.equal(parse('type=documents&preview=1&id=X-1&q=water'), undefined);
+});
+
+test('preview reads only the public mirror with no query or credential and respects scope', async (t) => {
+  const data = {
+    id: 'EPA-1-23',
+    agencyId: 'EPA',
+    docketId: 'EPA-1',
+    comment: 'Water protection',
+    files: [
+      {
+        title: 'Attachment 2',
+        format: 'pdf',
+        url: 'https://mirrulations.s3.amazonaws.com/raw-data/a.pdf',
+      },
+    ],
+  };
+  const requests = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    requests.push([url, options]);
+    return new Response('Cover\fThe water supply', { status: 206 });
+  });
+  const words = ['water'];
+  const r = await preview(data, { words, scope: 'comments' });
+  assert.equal(r.passages.length, 1);
+  assert.equal(requests.length, 0);
+  const result = await preview(data, { words, scope: 'attachments' });
+  assert.equal(result.passages[0].page, 2);
+  assert.equal(
+    requests[0][0],
+    'https://mirrulations.s3.amazonaws.com/derived-data/EPA/EPA-1/mirrulations/extracted_txt/comments_extracted_text/pdfminer/EPA-1-23_attachment_2_extracted.txt',
+  );
+  assert.deepEqual(Object.keys(requests[0][1].headers), ['Range']);
+  assert.deepEqual(await preview({ ...data, withdrawn: true }, { words }), { passages: [] });
+  assert.equal(requests.length, 1);
+});
+
+test('excerpts escape markup and notes export protects spreadsheet cells', () => {
+  assert.equal(
+    highlight(readable('Joe&rsquo;s <Water> waters'), 'water'),
+    'Joe’s &lt;<mark>Water</mark>&gt; waters',
+  );
+  const csv = notesCSV([{ id: 'ABC', note: '=1+1,"test"' }]);
+  assert.ok(csv.includes(`"'=1+1,""test"""`));
+  assert.ok(csv.includes('https://www.regulations.gov/comment/ABC'));
+});
