@@ -28,6 +28,13 @@ const CORS_HEADERS = {
 
 export default {
   async fetch(request, env, ctx) {
+    // Pause public site requests before reading cached records. Sync runs independently.
+    if (env.MAINTENANCE === 'true') {
+      return Response.json({ error: 'Temporarily offline' }, {
+        status: 503,
+        headers: { ...CORS_HEADERS, 'Cache-Control': 'no-store', 'Retry-After': '3600' },
+      });
+    }
     if (request.method === 'OPTIONS') {
       return new Response(null, { headers: CORS_HEADERS });
     }
