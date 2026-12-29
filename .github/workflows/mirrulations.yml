@@ -42,8 +42,9 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
         run: uv run --frozen --with duckdb==2.0.1 --with zstandard python -u -m src.jobs.mirrulations
-      - name: Refresh website search from the archive
+      - name: Refresh website search and sidebar from the archive
         env:
+          REFRESH_SIDEBAR: "1"
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
         run: |

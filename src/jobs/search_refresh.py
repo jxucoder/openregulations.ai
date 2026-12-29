@@ -116,6 +116,10 @@ def refresh():
         payload = gzip.compress(encode(meta), 1, mtime=0)
         put(bucket, f"search/live-{table}.gz", payload)
     put(bucket, "search/live.json", encode(live))
+    # The sync workflow publishes discovery after the search index is current.
+    if os.environ.get("REFRESH_SIDEBAR") == "1":
+        from src.jobs.sidebar import publish
+        publish(bucket, root, files)
     if stamp:
         from src.jobs.fulltext_update import expire_indexes
         expire_indexes(bucket, live["comments"]["full"], old.get("full", {}))
