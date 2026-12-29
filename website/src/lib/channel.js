@@ -1,5 +1,5 @@
 import { esc as e } from './format.js';
-import { avatar, byline } from './thread.js';
+import { byline } from './thread.js';
 import { highlight, readable } from './reading.js';
 
 export function excerpt(comment, limit = 300) {
@@ -12,8 +12,8 @@ export function excerpt(comment, limit = 300) {
 
 export function bindMessages(root, params, tools) {
   const { records, attachments, link, official, signal } = tools;
-  const pane = root.querySelector('.reader');
-  const content = pane.querySelector('.reader-content');
+  const panel = root.querySelector('.reader-content');
+  if (!panel.querySelector('.brief')) panel.innerHTML = pageAnalysis(tools.rows, tools.date);
   const term = params.scope === 'attachments' ? '' : params.q;
   const queue = [];
   const requests = new Map();
@@ -76,42 +76,66 @@ export function bindMessages(root, params, tools) {
   function close() {
     if (!active) return;
     active.removeAttribute('aria-current');
-    pane.hidden = true;
+    active.querySelector('.open-message').setAttribute('aria-expanded', 'false');
+    active.querySelector('.full-message')?.remove();
     active.querySelector('.open-message').focus({ preventScroll: true });
     active = null;
   }
-  pane.querySelector('button').onclick = close;
   root.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') close();
   });
   root.addEventListener('click', async (event) => {
     const row = event.target.closest('[data-message]');
-    if (!row || event.target.closest('a,details,[data-save]') || window.getSelection()?.toString())
+    if (
+      !row ||
+      event.target.closest('a,details,[data-save],.full-message') ||
+      window.getSelection()?.toString()
+    )
       return;
-    active?.removeAttribute('aria-current');
+    if (row === active) {
+      close();
+      return;
+    }
+    close();
     active = row;
     row.setAttribute('aria-current', 'true');
-    pane.hidden = false;
-    pane.scrollTop = 0;
-    pane.querySelector('button').focus({ preventScroll: true });
+    const button = row.querySelector('.open-message');
+    button.setAttribute('aria-expanded', 'true');
+    button.focus({ preventScroll: true });
+    const content = document.createElement('div');
+    content.className = 'full-message';
+    row.querySelector('.message-files').after(content);
     const id = row.dataset.message;
     const url = e(row.querySelector('h3 a').getAttribute('href'));
     const actions = `<div class="reader-actions"><a href="${url}">Full record & notes</a>${link(official + '/comment/' + encodeURIComponent(id), 'Original')}</div>`;
     content.innerHTML = 'Loading submission…' + actions;
     try {
       const r = await load(id);
-      if (active !== row) return;
-      const name = byline(r);
-      const body = r.withdrawn
-        ? 'Withdrawn'
-        : readable(r.comment)
-            .replace(/<br\s*\/?\s*>/gi, '\n')
-            .trim();
-      content.innerHTML = `<div class="byline">${avatar(name)}<strong>${e(name)}</strong></div><small>${e(id)}</small>
-      <p class="prose-text">${highlight(body || 'No comment text available.', term)}</p>
-      ${r.withdrawn ? '' : attachments(r)}${actions}`;
+      if (!content.isConnected) return;
+      const body = r.withdrawn ? 'Withdrawn' : excerpt(r.comment, Infinity);
+      content.innerHTML = `<p class="prose-text">${highlight(body || 'No comment text available.', term)}</p>${r.withdrawn ? '' : attachments(r)}${actions}`;
     } catch {
-      if (active === row) content.innerHTML = 'Could not load this submission.' + actions;
+      content.innerHTML = 'Could not load this submission.' + actions;
     }
   });
+}
+
+export function pageAnalysis(rows, date) {
+  if (!rows.length) return '<p>No matching messages to analyze.</p>';
+  const groups = new Map();
+  for (const r of rows) {
+    const day = date(r.postedDate) || 'Unknown date';
+    if (!groups.has(day)) groups.set(day, []);
+    groups.get(day).push(r);
+  }
+  return `<h2>Posting activity</h2><p>${rows.length} messages on this page. Positions have not been reviewed for this view.</p>
+  ${[...groups]
+    .map(
+      ([
+        day,
+        items,
+      ]) => `<details class="day-group"><summary>${e(day)} · ${items.length}<progress value="${items.length}" max="${rows.length}"></progress></summary>
+    ${items.map((r) => `<a href="/comment/${encodeURIComponent(r.id)}">${e(byline(r))} · ${e(r.id)}</a>`).join('')}</details>`,
+    )
+    .join('')}`;
 }

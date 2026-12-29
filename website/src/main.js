@@ -420,32 +420,67 @@ function filters(p) {
 }
 function channel(p, chips) {
   const docket = p.docket;
-  const name = docket || 'public-comments';
-  return `<div class="workspace">
-  <aside class="channels">
-    <div class="workspace-title">${icon(Landmark, 20)} Federal records</div>
-    <nav aria-label="Record channels">
-      <a href="/saved">${icon(Bookmark)} Saved</a>
-      <a href="${search({ type: 'dockets', q: p.q, agency: p.agency })}">${icon(FolderOpen)} Dockets</a>
-      <a href="${search({ type: 'documents', q: p.q, agency: p.agency, docket })}">${icon(FileText)} Documents</a>
-      <b>Channels</b>
-      <a href="${search({ type: 'comments', q: p.q })}" ${!docket ? 'aria-current="page"' : ''}># &nbsp; public-comments</a>
-      ${
-        docket
-          ? `<a aria-current="page" href="${search({ type: 'comments', docket })}"># &nbsp; ${e(docket)}</a>
-      <a href="${detail('dockets', docket)}">${icon(FolderOpen, 16)} ${docket === tribalRightsId ? 'Docket & analysis' : 'Docket overview'}</a>`
-          : ''
-      }
-    </nav>
-    ${filters(p)}
-  </aside>
-  <section class="conversation">
-    <div class="channel-heading"><h1><span>#</span> ${e(name)}</h1>${form(p)}</div>
-    ${chips ? `<div class="chips">${chips}</div>` : ''}
-    <div id="list">${loading}</div>
-  </section>
-  <aside class="reader" aria-label="Submission" hidden><div class="reader-title">Submission<button aria-label="Close submission">${icon(X, 20)}</button></div><div class="reader-content" aria-live="polite"></div></aside>
-  </div>`;
+  const name = docket || 'All comments';
+  const comments = (id) => search({ type: 'comments', docket: id });
+  main.innerHTML = `<main id="main" tabindex="-1" class="slack">
+    <div class="workspace-bar">${logo}${form(p)}<a href="/saved">${icon(Bookmark, 16)} Saved</a></div>
+    <nav class="workspace-tabs" aria-label="Workspace panes">${['Dockets', 'Messages', 'Analysis'].map((label, i) => `<button data-tab="${i}" aria-pressed="${i === 1}">${label}</button>`).join('')}</nav>
+    <div class="workspace" data-pane="1">
+    <aside class="channels">
+      <div class="workspace-title">${icon(FolderOpen, 20)} Dockets</div>
+      <nav aria-label="Dockets">
+        <a href="${comments()}" ${!docket ? 'aria-current="page"' : ''}>${icon(MessageSquare, 16)} All comments</a>
+        <a href="/search?type=dockets">${icon(Search, 16)} Find a docket</a>
+        ${docket ? `<b>Current docket</b><a aria-current="page" href="${comments(docket)}"># &nbsp;${e(docket)}</a>` : ''}
+        ${docket !== tribalRightsId ? `<b>With analysis</b><a href="${comments(tribalRightsId)}"># &nbsp;${tribalRightsId}</a>` : ''}
+        <b>Recent discussions</b>
+        <div class="docket-list">Loading…</div>
+      </nav>
+      <a class="workspace-about" href="/about">About this independent archive</a>
+    </aside>
+    <section class="conversation">
+      <div class="channel-heading"><h1><span>#</span> ${e(name)}</h1>
+      <button data-filters aria-expanded="false">${icon(SlidersHorizontal, 16)} Filters</button></div>
+      <div class="message-filters" hidden>${filters(p)}</div>
+      ${docket ? `<div class="channel-links"><strong>${icon(MessageSquare, 15)} Messages</strong><a href="${search({ type: 'documents', docket })}">${icon(FileText, 15)} Documents</a><a href="${detail('dockets', docket)}">Overview</a></div>` : ''}
+      ${chips ? `<div class="chips">${chips}</div>` : ''}
+      <div id="list">${loading}</div>
+    </section>
+    <aside class="reader" aria-label="Analysis"><div class="reader-title">${icon(Landmark, 18)} Analysis</div><div class="reader-content">${docket === tribalRightsId ? analysis(comments(docket)) : loading}</div></aside>
+    </div></main>`;
+  const root = main.querySelector('.workspace');
+  const brief = root.querySelector('.brief');
+  if (brief) bindAnalysis(brief);
+  const tabs = main.querySelectorAll('[data-tab]');
+  for (const tab of tabs)
+    tab.onclick = () => {
+      root.dataset.pane = tab.dataset.tab;
+      for (const item of tabs) item.setAttribute('aria-pressed', String(tab === item));
+    };
+  const toggle = root.querySelector('[data-filters]');
+  const panel = root.querySelector('.message-filters');
+  panel.querySelector('details').open = true;
+  toggle.onclick = () => {
+    panel.hidden = !panel.hidden;
+    toggle.setAttribute('aria-expanded', String(!panel.hidden));
+    root.querySelector('.conversation').scrollTop = 0;
+  };
+  const list = root.querySelector('.docket-list');
+  records({ type: 'comments', sort: 'new' })
+    .then(({ rows }) => {
+      const ids = [
+        ...new Set(
+          rows.map((r) => r.docketId).filter((id) => id && id !== docket && id !== tribalRightsId),
+        ),
+      ];
+
+      list.innerHTML = ids
+        .map((id) => `<a href="${comments(id)}"><span>#</span>${e(id)}</a>`)
+        .join('');
+    })
+    .catch(() => {
+      list.innerHTML = '<a href="/search?type=dockets">Browse dockets</a>';
+    });
 }
 function messages(rows, p) {
   let previous;
@@ -520,6 +555,8 @@ async function results(p) {
     target.innerHTML = list(data, p);
     if (p.type === 'comments')
       bindMessages(target.closest('.workspace'), p, {
+        rows: data.rows,
+        date,
         records,
         attachments,
         link,
@@ -533,6 +570,8 @@ async function results(p) {
       );
   } catch (err) {
     target.innerHTML = failure(err.message);
+    const panel = target.closest('.workspace')?.querySelector('.reader-content:not(:has(.brief))');
+    if (panel) panel.textContent = 'No messages available for analysis.';
   }
 }
 

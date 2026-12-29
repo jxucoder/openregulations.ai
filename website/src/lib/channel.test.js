@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { avatar, byline } from './thread.js';
-import { excerpt } from './channel.js';
+import { excerpt, pageAnalysis } from './channel.js';
 import { highlight } from './reading.js';
 
 test('multipart filings keep their titles and share a monogram', () => {
@@ -17,4 +17,18 @@ test('channel excerpts preserve breaks, shorten long submissions and escape mark
   assert.equal(excerpt('one two three', 10), 'one two…');
   assert.equal(excerpt(null), '');
   assert.equal(highlight(excerpt('<img> Water'), 'water'), '&lt;img&gt; <mark>Water</mark>');
+});
+
+test('posting analysis groups only the current page and links each source', () => {
+  const rows = ['A', 'B', 'C'].map((id, i) => ({
+    id,
+    title: '<author>',
+    postedDate: i ? 'Tuesday' : 'Monday',
+  }));
+  const html = pageAnalysis(rows, (day) => day);
+  assert.match(html, /Monday · 1/);
+  assert.match(html, /Tuesday · 2/);
+  assert.ok(!html.includes('<author>'));
+  for (const row of rows) assert.ok(html.includes('/comment/' + row.id));
+  assert.match(pageAnalysis([], String), /No matching messages/);
 });
