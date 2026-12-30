@@ -143,7 +143,7 @@ function bindSearch(root, list, current, records) {
 export function bindDockets(root, id, { records, agency, date, link, official, saved, signal, preference, saveLayout }) {
   const list = root.querySelector('.docket-list');
   const heading = root.querySelector('.docket-summary');
-  const dialog = root.querySelector('dialog');
+  const dialog = root.querySelector('.docket-dialog');
   list.innerHTML = channels();
   bindSearch(root, list, id, records);
   const order = list.querySelector('.trending-sort select');

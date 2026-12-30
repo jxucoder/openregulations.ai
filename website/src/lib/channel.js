@@ -29,7 +29,8 @@ export function positionEvidence(row) {
 export function bindMessages(root, params, tools) {
   const { records, attachments, link, official, signal } = tools;
   const panel = root.querySelector('.reader-content');
-  if (!panel.querySelector('.brief')) panel.innerHTML = pageAnalysis(tools.rows, tools.date, tools.total);
+  const review = panel.querySelector('.page-review') || panel;
+  if (!review.querySelector('.brief')) review.innerHTML = pageAnalysis(tools.rows, tools.date, tools.total);
   const term = params.scope === 'attachments' ? '' : params.q;
   const items = new Map(tools.rows.map((item) => [item.id, item]));
   const selected = root.querySelector('.selected-message');
@@ -98,9 +99,9 @@ export function bindMessages(root, params, tools) {
       else observer.observe(row);
     }
     if (container !== root && !panel.querySelector('.brief')) {
-      const opened = new Set([...panel.querySelectorAll('details[open]')].map((el) => el.dataset.group));
-      panel.innerHTML = pageAnalysis([...items.values()], tools.date, tools.total);
-      panel.querySelectorAll('details').forEach((el) => {
+      const opened = new Set([...review.querySelectorAll('details[open]')].map((el) => el.dataset.group));
+      review.innerHTML = pageAnalysis([...items.values()], tools.date, tools.total);
+      review.querySelectorAll('details').forEach((el) => {
         el.open = opened.has(el.dataset.group);
       });
     }

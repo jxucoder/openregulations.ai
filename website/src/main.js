@@ -1,3 +1,4 @@
+import { live, daily } from './lib/reports.js';
 import { bindProfile, defaults, profile } from './lib/profile.js';
 import { publicText } from './lib/publicNames.js';
 import { accountButton, accountRecords, accountStatus, saveRecord, signedIn, startAccount, preference, saveLayout } from './lib/account.js';
@@ -129,7 +130,7 @@ function layout(content, home = false) {
     }
     <div class="wrap">${content}</div></main>
     <footer><div class="wrap"><div>${logo}<p>Independent of the U.S. government. Submit comments at ${link(OFFICIAL, 'Regulations.gov')}.</p></div>
-    <nav><a href="/about">About</a>${removalLink()}<a href="/support">Commenting guide</a>${link(OFFICIAL + '/bulkdownload', 'Bulk download')}</nav></div></footer>`;
+    <nav><a href="/daily">Daily report</a><a href="/privacy">Privacy</a><a href="/about">About</a>${removalLink()}<a href="/support">Commenting guide</a>${link(OFFICIAL + '/bulkdownload', 'Bulk download')}</nav></div></footer>`;
 }
 let signal;
 const recentReads = new Map();
@@ -475,6 +476,7 @@ function renderChannel(p, chips) {
     <div class="workspace" data-pane="1">
     <aside class="channels">
       <div class="workspace-title">${icon(FolderOpen, 20)} Dockets<a href="/search?type=dockets" aria-label="Find a docket" title="Find a docket">${icon(Search, 17)}</a></div>
+      <a class="daily-link" href="/daily">${icon(FileText,16)} Daily report <span>↗</span></a>
       <label class="docket-search">${icon(Search, 15)}<input type="search" aria-label="Search dockets" placeholder="Search dockets" maxlength="200" autocomplete="off"></label>
       <nav class="docket-list" aria-label="Dockets"></nav>
       ${profile()}
@@ -490,10 +492,11 @@ function renderChannel(p, chips) {
       <div id="list">${loading}</div>
     </section>
     ${divider('reading pane')}
-    <aside class="reader" aria-label="Reading pane"><div class="reader-title"><button data-side="analysis" aria-pressed="true">${icon(Landmark, 17)} Analysis</button><button data-side="message" aria-pressed="false">${icon(MessageSquare, 16)} Message</button></div><div class="selected-message" hidden><p>Select a comment to read it here.</p></div><div class="reader-content">${docket === tribalRightsId ? analysis(comments(docket)) : loading}</div></aside>
+    <aside class="reader" aria-label="Reading pane"><div class="reader-title"><button data-side="analysis" aria-pressed="true">${icon(Landmark, 17)} Analysis</button><button data-side="message" aria-pressed="false">${icon(MessageSquare, 16)} Message</button></div><div class="selected-message" hidden><p>Select a comment to read it here.</p></div><div class="reader-content"><div class="scope-count"></div><section class="live-report">Loading activity…</section><div class="page-review">${docket === tribalRightsId ? analysis(comments(docket)) : loading}</div></div></aside>
     <dialog class="docket-dialog" aria-label="Docket information"><form method="dialog"><button aria-label="Close">${icon(X)}</button></form><div class="docket-body">${loading}</div></dialog>
     </div></main>`;
   const root = main.querySelector('.workspace');
+  live(root.querySelector('.live-report'), API, docket || '', signal);
   bindColumns(root, signal, { preference, saveLayout });
   bindProfile(root, signal, next => {
     const message = new URLSearchParams(location.search).get('message');
@@ -636,6 +639,12 @@ async function results(p, message) {
     target.innerHTML = list(data, p);
     if (group) bindCopies(target, records, p.docket, date);
     if (p.type === 'comments') {
+      if (continuous && !p.q && !p.after && !p.before && !p.agency) {
+        const count = target.closest('.workspace').querySelector('.scope-count');
+        const total = data.submissions ?? data.total;
+        const repeats = total - data.total;
+        count.innerHTML = `<strong>${num(total)}</strong> submissions across all dates${repeats > 0 ? `<br><small>${num(repeats)} grouped under matching text · <a href="${e(search({ ...p, view: 'individual' }))}">Inspect individually</a></small>` : ''}`;
+      }
       const append = bindMessages(target.closest('.workspace'), p, {
         message, noteForm, bindNotes, mark, passages,
         selectMessage(id) {
@@ -676,7 +685,7 @@ async function results(p, message) {
       );
   } catch (err) {
     target.innerHTML = failure(err.message);
-    const panel = target.closest('.workspace')?.querySelector('.reader-content:not(:has(.brief))');
+    const panel = target.closest('.workspace')?.querySelector('.page-review:not(:has(.brief))');
     if (panel) panel.textContent = 'No messages available for analysis.';
   }
 }
@@ -843,6 +852,17 @@ function render() {
     history.replaceState(history.state, '', search({ ...params, message: id }));
     results(params, id);
   } else if (path === '/') results({ type: 'comments', docket: tribalRightsId });
+  else if (path === '/daily') {
+    layout('<div class="daily-report">Loading daily report…</div>');
+    daily(main.querySelector('.daily-report'), API, signal);
+  } else if (path === '/privacy') {
+    layout(`<div class="daily-report"><h1>Privacy and data use</h1>
+    <h2>Public records</h2><p>We index public federal dockets, comments and attachments from Mirrulations for search, statistics and reporting. Records can contain personal details. We abbreviate individual surnames in bylines. Source documents may still identify people. <a href="/removal">Request a correction or removal here</a>. We cannot change government records.</p>
+    <h2>Your workspace</h2><p>Guest preferences and saved items use browser storage. Clear site data to remove them. Google sign-in uses Supabase to manage identity and sync account settings, saved records and notes. Manage saved items in <a href="/saved">Saved</a>. Signing out does not delete account data. For account access or deletion requests contact support@openregulations.ai.</p>
+    <h2>Reports and email</h2><p>RSS feeds are public. Optional email digests use your confirmed account email, subscription date and selected scope. Change or cancel the subscription on the <a href="/daily">daily report</a>. We do not add tracking pixels to digests.</p>
+    <h2>Questions</h2><p>Quick questions run in the browser. When you click Ask Gemini, the service processes your question, public posting totals, dates and docket IDs through Vercel AI Gateway with zero data retention and no prompt training required for the model provider. Do not enter personal or confidential information. The report service does not save a chat history, use questions for training, or include your notes, email or comment text in the model context.</p>
+    <p>Cloudflare and Supabase process requests for delivery, authentication and security. Operational logs can include IP addresses and requested URLs, including search terms. Provider retention varies. Avoid placing sensitive details in searches.</p></div>`);
+  }
   else if (path === '/explore') home();
   else if (path === '/search' || Object.hasOwn(kinds, path.substring(1))) {
     document.title = 'Search · OpenRegulations.ai';

@@ -1,3 +1,4 @@
+import { reportRoute } from './reports.js';
 import { byline, publicText } from '../src/lib/publicNames.js';
 import { records } from './records.js';
 /**
@@ -24,7 +25,7 @@ const PUBLIC_CACHE = { 'Cache-Control': 'public, max-age=300, s-maxage=900, stal
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization',
 };
 
 export default {
@@ -44,6 +45,7 @@ export default {
     const path = url.pathname;
 
     try {
+      if (['/reports', '/daily.xml', '/ask'].includes(path)) return reportRoute(request, env);
       if (path === '/records' && request.method === 'GET') return records(request, env, ctx);
       // Only expose the mirror and its status during the development launch.
       // Legacy model calls and unreviewed HTML predate the privacy controls.

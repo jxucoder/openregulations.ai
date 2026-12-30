@@ -312,3 +312,9 @@ export async function startAccount(render) {
     render();
   });
 }
+
+export async function reportToken() {
+  if (!user) return null;
+  const { data } = await client.auth.getSession();
+  return data.session?.access_token;
+}

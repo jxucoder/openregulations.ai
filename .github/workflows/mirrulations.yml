@@ -54,3 +54,12 @@ jobs:
           export TOKENIZER=/tmp/tokenize MERGER=/tmp/merge LC_ALL=C.UTF-8
           uv run --frozen --with duckdb==2.0.1 --with zstandard python -u -m src.jobs.search_refresh
           uv run --frozen --with duckdb==2.0.1 --with zstandard python -u -m src.jobs.attachments
+      - name: Deliver opt-in daily digest
+        if: vars.DIGEST_ENABLED == 'true'
+        env:
+          DIGEST_ENABLED: ${{ vars.DIGEST_ENABLED }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          DIGEST_FROM: ${{ vars.DIGEST_FROM }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+        run: uv run --frozen --with duckdb==2.0.1 python -m src.jobs.digest

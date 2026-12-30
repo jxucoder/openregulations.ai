@@ -49,7 +49,7 @@ export function buildQuery(params) {
 
 // Only trusted index metadata supplies storage paths. Never accept object names,
 // credentials, byte ranges or destination hosts from the request.
-function storage(env) {
+export function storage(env) {
   const key = env.INDEX_STORAGE_KEY;
   const base =
     env.SUPABASE_URL.replace(/\/+$/, '') +

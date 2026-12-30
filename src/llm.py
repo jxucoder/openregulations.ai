@@ -6,7 +6,7 @@ from typing import Any
 import httpx
 from anthropic import Anthropic
 
-MODEL = "anthropic/claude-sonnet-5.5"
+MODEL = "google/gemini-3.1-flash-lite"
 BASE = "https://ai-gateway.vercel.sh"
 
 

@@ -136,7 +136,10 @@ def publish(bucket, root, deltas):
     with duckdb.connect(str(compact / "history.duckdb")) as db:
         db.execute("SET threads=3; SET memory_limit='2500MB'")
         data = snapshot(db)
+        from src.jobs.reports import report, publish_reports
+        metrics = report(db, data)
     payload = gzip.compress(json.dumps(data, separators=(",", ":")).encode(), mtime=0)
     put(bucket, "search/live-sidebar.gz", payload)
+    publish_reports(bucket, metrics, put)
     print("Published sidebar", data["updatedAt"], "latest posting", data["asOf"],
           "trending", len(data["trending"]))
