@@ -29,7 +29,7 @@ test('Gemini only via restricted Gateway, no retry or PII', async (t) => {
   t.mock.method(globalThis, 'fetch', async (url, opts) => {
     count++;
     assert.equal(url, 'https://ai-gateway.vercel.sh/v1/chat/completions');
-    assert.equal(opts.redirect, 'error');
+    assert.equal(opts.redirect, 'manual');
     const body = JSON.parse(opts.body);
     assert.equal(body.model, 'google/gemini-3.1-flash-lite');
     assert.deepEqual(body.providerOptions.gateway, {

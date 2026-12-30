@@ -24,7 +24,7 @@ async function load(env, day, daily = false) {
       ? { ...(await read('daily-report.gz')), frozen: true }
       : await read('live-report.gz');
   } catch {
-    const r = await fetch(origin + '/report.json', { redirect: 'error' });
+    const r = await fetch(origin + '/report.json', { redirect: 'manual' });
     if (!r.ok) throw Error();
     return { ...(await r.json()), fallback: true };
   }
@@ -77,7 +77,7 @@ export async function reportRoute(request, env) {
     if (!/^Bearer [\w.-]+$/.test(authorization)) return fail(401);
     const auth = await fetch(env.SUPABASE_URL + '/auth/v1/user', {
       headers: { authorization, apikey: env.INDEX_STORAGE_KEY },
-      redirect: 'error',
+      redirect: 'manual',
     });
     if (!auth.ok) return fail(401);
     const user = await auth.json();
@@ -110,7 +110,7 @@ export async function gemini(key, question, facts) {
   );
   const r = await fetch('https://ai-gateway.vercel.sh/v1/chat/completions', {
     method: 'POST',
-    redirect: 'error',
+    redirect: 'manual',
     signal: AbortSignal.timeout(20000),
     headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
     body: JSON.stringify({

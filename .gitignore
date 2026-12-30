@@ -42,3 +42,5 @@ supabase/.temp/
 # Internal documentation (not for public release)
 research/
 specs/
+# Local Cloudflare development runtime
+website/worker/.wrangler/
